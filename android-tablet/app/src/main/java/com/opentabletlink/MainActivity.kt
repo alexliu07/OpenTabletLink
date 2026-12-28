@@ -1,0 +1,178 @@
+package com.opentabletlink
+
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.opentabletlink.data.OrientationLockMode
+import com.opentabletlink.i18n.LocalStrings
+import com.opentabletlink.i18n.stringsFor
+import com.opentabletlink.input.RawPointerSample
+import com.opentabletlink.ui.AppScreen
+import com.opentabletlink.ui.TabletViewModel
+import com.opentabletlink.ui.connect.ConnectScreen
+import com.opentabletlink.ui.settings.SettingsScreen
+import com.opentabletlink.ui.tablet.TabletCanvasScreen
+import com.opentabletlink.ui.theme.OpenTabletLinkTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: TabletViewModel by viewModels()
+    private val reusableCoords = MotionEvent.PointerCoords()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        setContent {
+            OpenTabletLinkTheme {
+                val screen by viewModel.screen.collectAsState()
+                val settings by viewModel.settings.collectAsState()
+                val focusMode by viewModel.focusMode.collectAsState()
+
+                LaunchedEffect(settings.keepScreenOn, screen) {
+                    if (settings.keepScreenOn && screen == AppScreen.TABLET) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
+                LaunchedEffect(settings.orientationLock) {
+                    requestedOrientation = when (settings.orientationLock) {
+                        OrientationLockMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        OrientationLockMode.REVERSE_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                        OrientationLockMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        OrientationLockMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                }
+
+                LaunchedEffect(focusMode) {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    if (focusMode) {
+                        controller.systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+
+                BackHandler(enabled = screen != AppScreen.CONNECT) {
+                    when (screen) {
+                        AppScreen.SETTINGS -> viewModel.navigateBackFromSettings()
+                        AppScreen.TABLET -> {
+                            if (focusMode) {
+                                viewModel.setFocusMode(false)
+                            } else {
+                                viewModel.navigateTo(AppScreen.CONNECT)
+                            }
+                        }
+                        AppScreen.CONNECT -> Unit
+                    }
+                }
+
+                val strings = stringsFor(settings.language, LocalConfiguration.current)
+                CompositionLocalProvider(LocalStrings provides strings) {
+                    when (screen) {
+                        AppScreen.CONNECT -> ConnectScreen(viewModel)
+                        AppScreen.TABLET -> TabletCanvasScreen(viewModel)
+                        AppScreen.SETTINGS -> SettingsScreen(viewModel)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Native MotionEvent interception with:
+     * 1. Samsung S Pen / OEM vendor action normalization (`212/0xd4` -> ACTION_UP, `213/0xd5` -> ACTION_DOWN)
+     * 2. High-rate MotionEvent history unbatching (`getHistorySize()`) so 120Hz/240Hz stylus samples
+     *    are never lost to Android's VSync batching!
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev != null && viewModel.inputEngine.activeSurfaceActive) {
+            dispatchUnbatchedSamples(ev)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** Captures stylus hover (`ACTION_HOVER_MOVE`, `ACTION_HOVER_ENTER`, `ACTION_HOVER_EXIT`). */
+    override fun dispatchGenericMotionEvent(ev: MotionEvent?): Boolean {
+        if (ev != null && viewModel.inputEngine.activeSurfaceActive) {
+            val action = ev.actionMasked
+            if (action == MotionEvent.ACTION_HOVER_MOVE ||
+                action == MotionEvent.ACTION_HOVER_ENTER ||
+                action == MotionEvent.ACTION_HOVER_EXIT
+            ) {
+                dispatchUnbatchedSamples(ev)
+            }
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    private fun dispatchUnbatchedSamples(ev: MotionEvent) {
+        if (ev.pointerCount <= 0) return
+        val pointerIndex = ev.actionIndex.coerceIn(0, ev.pointerCount - 1)
+        val toolType = ev.getToolType(pointerIndex)
+
+        // Normalize Samsung S Pen vendor actions: 212 (0xd4) = PEN_UP, 213 (0xd5) = PEN_DOWN
+        val normalizedAction = when (val raw = ev.actionMasked) {
+            212 -> MotionEvent.ACTION_UP
+            213 -> MotionEvent.ACTION_DOWN
+            else -> raw
+        }
+
+        // Unbatch all historical coordinates on ACTION_MOVE / ACTION_HOVER_MOVE for true 240 Hz input
+        if ((normalizedAction == MotionEvent.ACTION_MOVE || normalizedAction == MotionEvent.ACTION_HOVER_MOVE) &&
+            ev.historySize > 0
+        ) {
+            val histCount = ev.historySize
+            for (h in 0 until histCount) {
+                ev.getHistoricalPointerCoords(pointerIndex, h, reusableCoords)
+                viewModel.inputEngine.onRawPointerSample(
+                    RawPointerSample(
+                        screenX = reusableCoords.x,
+                        screenY = reusableCoords.y,
+                        pressure = reusableCoords.pressure,
+                        tiltRad = reusableCoords.getAxisValue(MotionEvent.AXIS_TILT),
+                        orientationRad = reusableCoords.orientation,
+                        actionMasked = normalizedAction,
+                        toolType = toolType,
+                        buttonState = ev.buttonState,
+                        eventTimeMs = ev.getHistoricalEventTime(h)
+                    )
+                )
+            }
+        }
+
+        // Emit latest sample
+        ev.getPointerCoords(pointerIndex, reusableCoords)
+        viewModel.inputEngine.onRawPointerSample(
+            RawPointerSample(
+                screenX = reusableCoords.x,
+                screenY = reusableCoords.y,
+                pressure = reusableCoords.pressure,
+                tiltRad = reusableCoords.getAxisValue(MotionEvent.AXIS_TILT),
+                orientationRad = reusableCoords.orientation,
+                actionMasked = normalizedAction,
+                toolType = toolType,
+                buttonState = ev.buttonState,
+                eventTimeMs = ev.eventTime
+            )
+        )
+    }
+}

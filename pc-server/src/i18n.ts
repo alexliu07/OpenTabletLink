@@ -1,0 +1,467 @@
+export type LanguageSetting = "system" | "en" | "zh-CN" | "zh-TW" | "ja";
+export type ResolvedLocale = "en" | "zh-CN" | "zh-TW" | "ja";
+
+const STORAGE_KEY = "otl_language_setting";
+
+export const LANGUAGE_OPTIONS: { value: LanguageSetting; nativeLabel: string }[] = [
+  { value: "system", nativeLabel: "Follow System" },
+  { value: "en", nativeLabel: "English" },
+  { value: "zh-CN", nativeLabel: "简体中文" },
+  { value: "zh-TW", nativeLabel: "繁體中文" },
+  { value: "ja", nativeLabel: "日本語" },
+];
+
+export function loadLanguageSetting(): LanguageSetting {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (
+      saved === "system" ||
+      saved === "en" ||
+      saved === "zh-CN" ||
+      saved === "zh-TW" ||
+      saved === "ja"
+    ) {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return "system";
+}
+
+export function saveLanguageSetting(lang: LanguageSetting) {
+  try {
+    localStorage.setItem(STORAGE_KEY, lang);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveLocale(setting: LanguageSetting): ResolvedLocale {
+  if (setting !== "system") return setting;
+  const candidates =
+    typeof navigator !== "undefined"
+      ? [...(navigator.languages || []), navigator.language].filter(Boolean)
+      : ["en"];
+
+  for (const raw of candidates) {
+    const lc = raw.toLowerCase();
+    if (lc.startsWith("ja")) return "ja";
+    if (lc.startsWith("zh")) {
+      if (
+        lc.includes("hant") ||
+        lc.includes("-tw") ||
+        lc.includes("_tw") ||
+        lc.includes("-hk") ||
+        lc.includes("_hk") ||
+        lc.includes("-mo") ||
+        lc.includes("_mo")
+      ) {
+        return "zh-TW";
+      }
+      return "zh-CN";
+    }
+    if (lc.startsWith("en")) return "en";
+  }
+  return "en";
+}
+
+export interface Messages {
+  followSystem: string;
+  language: string;
+  languageDesc: string;
+  navConnect: string;
+  navMonitors: string;
+  navSettings: string;
+  navDiagnostics: string;
+  openPenTest: string;
+  penTestTitle: string;
+  pos: string;
+  pressure: string;
+  tilt: string;
+  ready: string;
+  clear: string;
+  serverStatusLabel: string;
+  online: string;
+  error: string;
+  waitingTablet: string;
+  connectedTo: (name: string, mode: string) => string;
+  wifiPairing: string;
+  scanWithAndroid: string;
+  newQr: string;
+  expiresIn: (mmss: string) => string;
+  expiredClickNewQr: string;
+  generatingQr: string;
+  lanLabel: string;
+  noIpv4: string;
+  certSha: string;
+  usbCable: string;
+  scanUsb: string;
+  checkingAdb: string;
+  tunnelActive: string;
+  connectUsb: string;
+  authorizeOnTablet: string;
+  pairedDevices: (n: number) => string;
+  resetCertPairings: string;
+  noPairedYet: string;
+  targetDisplayMapping: string;
+  allDisplays: string;
+  refresh: string;
+  primary: string;
+  offset: string;
+  scale: string;
+  rotation: string;
+  penBackendTitle: string;
+  penBackendDesc: string;
+  syntheticRecommended: string;
+  subpixelReady: string;
+  standard: string;
+  syntheticDesc: string;
+  vmultiDriver: string;
+  detected: string;
+  notInstalled: string;
+  vmultiDesc: string;
+  pressureCurveTitle: string;
+  pressureCurveDesc: string;
+  osuReadyTitle: string;
+  osuReadyDesc: string;
+  linkQualityTitle: string;
+  effectiveRate: string;
+  intervalP50: string;
+  intervalP95: string;
+  stallsLabel: string;
+  maxMs: (ms: number) => string;
+  gradeExcellent: string;
+  gradeGood: string;
+  gradeFair: string;
+  gradePoor: string;
+  toastAllDisplays: string;
+  toastDisplayN: (n: number) => string;
+  toastBackendSwitched: (b: string) => string;
+  toastDeviceRemoved: string;
+  toastSecurityReset: string;
+}
+
+const EN: Messages = {
+  followSystem: "Follow System",
+  language: "Language",
+  languageDesc: "Defaults to your operating system language.",
+  navConnect: "Connect & Pair",
+  navMonitors: "Display Mapping",
+  navSettings: "Input & Backends",
+  navDiagnostics: "Link Quality",
+  openPenTest: "Open Pen Test Canvas",
+  penTestTitle: "Pen Test Canvas",
+  pos: "Pos",
+  pressure: "Pressure",
+  tilt: "Tilt",
+  ready: "READY",
+  clear: "Clear",
+  serverStatusLabel: "Server",
+  online: "Online",
+  error: "Error",
+  waitingTablet: "Waiting for tablet...",
+  connectedTo: (name, mode) => `Connected: ${name} (${mode})`,
+  wifiPairing: "Wi-Fi Pairing",
+  scanWithAndroid: "Scan with OpenTabletLink Android app",
+  newQr: "New QR",
+  expiresIn: (mmss) => `Expires in ${mmss}`,
+  expiredClickNewQr: "Expired — click New QR",
+  generatingQr: "Generating QR...",
+  lanLabel: "LAN",
+  noIpv4: "No IPv4",
+  certSha: "Cert SHA-256",
+  usbCable: "USB Cable",
+  scanUsb: "Scan USB",
+  checkingAdb: "Checking USB devices...",
+  tunnelActive: "Tunnel Active",
+  connectUsb: "Connect USB",
+  authorizeOnTablet: "Authorize on tablet",
+  pairedDevices: (n) => `Paired Devices (${n})`,
+  resetCertPairings: "Reset Cert & Pairings",
+  noPairedYet: "No devices paired yet.",
+  targetDisplayMapping: "Target Display Mapping",
+  allDisplays: "All Displays",
+  refresh: "Refresh",
+  primary: "Primary",
+  offset: "Offset",
+  scale: "Scale",
+  rotation: "Rotation",
+  penBackendTitle: "Windows Pen Injection Backend",
+  penBackendDesc:
+    "Synthetic Pointer API is driverless with sub-pixel precision; vmulti is optional for legacy apps.",
+  syntheticRecommended: "Synthetic Pointer API (Recommended)",
+  subpixelReady: "Sub-pixel Ready",
+  standard: "Standard",
+  syntheticDesc:
+    "Windows native driverless pen input with 1024-level pressure, tilt & hover.",
+  vmultiDriver: "vmulti Virtual HID Driver",
+  detected: "Detected",
+  notInstalled: "Not Installed",
+  vmultiDesc: "Uses installed vmulti kernel virtual HID driver (Report ID 0x05).",
+  pressureCurveTitle: "Server Pressure Curve",
+  pressureCurveDesc: "Adjust global pressure response (50% firmer — 300% lighter)",
+  osuReadyTitle: "osu! Gaming Mode (Raw Input) Ready",
+  osuReadyDesc:
+    "When Gaming Mode is enabled on the Android tablet, coordinates map 1:1 directly to absolute mouse input with zero cursor smoothing.",
+  linkQualityTitle: "Live Link Quality & Stall Meter",
+  effectiveRate: "Effective Rate",
+  intervalP50: "Interval p50",
+  intervalP95: "Interval p95",
+  stallsLabel: "Stalls (>=60ms)",
+  maxMs: (ms) => `max ${ms} ms`,
+  gradeExcellent: "EXCELLENT",
+  gradeGood: "GOOD",
+  gradeFair: "FAIR",
+  gradePoor: "POOR",
+  toastAllDisplays: "Mapped to All Displays",
+  toastDisplayN: (n) => `Mapped to Display ${n}`,
+  toastBackendSwitched: (b) => `Pen backend switched to ${b}`,
+  toastDeviceRemoved: "Paired device removed",
+  toastSecurityReset: "Certificate regenerated & all pairings cleared",
+};
+
+const ZH_CN: Messages = {
+  followSystem: "跟随系统",
+  language: "界面语言",
+  languageDesc: "默认自动跟随操作系统语言，切换后立即生效。",
+  navConnect: "连接与配对",
+  navMonitors: "显示器映射",
+  navSettings: "输入与设置",
+  navDiagnostics: "链路质量",
+  openPenTest: "打开压感测试画板",
+  penTestTitle: "压感测试画板",
+  pos: "位置",
+  pressure: "压感",
+  tilt: "倾斜",
+  ready: "就绪",
+  clear: "清空",
+  serverStatusLabel: "服务状态",
+  online: "运行中",
+  error: "异常",
+  waitingTablet: "等待平板连接...",
+  connectedTo: (name, mode) => `已连接：${name} (${mode})`,
+  wifiPairing: "Wi-Fi 配对",
+  scanWithAndroid: "使用 OpenTabletLink 安卓端扫描二维码",
+  newQr: "刷新二维码",
+  expiresIn: (mmss) => `${mmss} 后过期`,
+  expiredClickNewQr: "已过期 — 请点击刷新二维码",
+  generatingQr: "正在生成二维码...",
+  lanLabel: "局域网",
+  noIpv4: "无 IPv4 地址",
+  certSha: "证书指纹",
+  usbCable: "USB 数据线",
+  scanUsb: "扫描 USB",
+  checkingAdb: "正在检测 USB 设备...",
+  tunnelActive: "USB 通道已连接",
+  connectUsb: "连接 USB",
+  authorizeOnTablet: "请在平板上允许调试",
+  pairedDevices: (n) => `已配对设备 (${n})`,
+  resetCertPairings: "重置证书与配对",
+  noPairedYet: "暂无已配对设备。",
+  targetDisplayMapping: "目标显示器映射",
+  allDisplays: "全部显示器",
+  refresh: "刷新",
+  primary: "主屏幕",
+  offset: "偏移",
+  scale: "缩放",
+  rotation: "旋转",
+  penBackendTitle: "Windows 笔输入后端",
+  penBackendDesc:
+    "Synthetic Pointer API 免驱动且支持亚像素精度；vmulti 为可选兼容驱动。",
+  syntheticRecommended: "Synthetic Pointer API（推荐）",
+  subpixelReady: "亚像素就绪",
+  standard: "标准模式",
+  syntheticDesc: "Windows 原生免驱动笔输入，支持 1024 级压感、倾斜与悬停。",
+  vmultiDriver: "vmulti 虚拟 HID 驱动",
+  detected: "已检测到",
+  notInstalled: "未安装",
+  vmultiDesc: "使用已安装的 vmulti 内核虚拟 HID 驱动（兼容模式）。",
+  pressureCurveTitle: "全局压感灵敏度",
+  pressureCurveDesc: "调节全局压感曲线（50% 偏硬 — 300% 偏轻）",
+  osuReadyTitle: "osu! 游戏模式（Raw Input）已就绪",
+  osuReadyDesc:
+    "在安卓平板切换为游戏模式后，坐标将直接 1:1 映射为无平滑绝对鼠标输入。",
+  linkQualityTitle: "实时链路质量与卡顿监测",
+  effectiveRate: "实际回报率",
+  intervalP50: "中位间隔 (p50)",
+  intervalP95: "高分位间隔 (p95)",
+  stallsLabel: "卡顿次数 (>=60ms)",
+  maxMs: (ms) => `最大 ${ms} ms`,
+  gradeExcellent: "极佳",
+  gradeGood: "良好",
+  gradeFair: "一般",
+  gradePoor: "较差",
+  toastAllDisplays: "已映射到全部显示器",
+  toastDisplayN: (n) => `已映射到显示器 ${n}`,
+  toastBackendSwitched: (b) => `笔注入后端已切换为 ${b}`,
+  toastDeviceRemoved: "已移除该配对设备",
+  toastSecurityReset: "已重新生成证书并清除所有配对",
+};
+
+const ZH_TW: Messages = {
+  followSystem: "跟隨系統",
+  language: "介面語言",
+  languageDesc: "預設自動跟隨作業系統語言，切換後立即生效。",
+  navConnect: "連線與配對",
+  navMonitors: "顯示器對應",
+  navSettings: "輸入與設定",
+  navDiagnostics: "連線品質",
+  openPenTest: "開啟壓感測試畫板",
+  penTestTitle: "壓感測試畫板",
+  pos: "位置",
+  pressure: "壓感",
+  tilt: "傾斜",
+  ready: "就緒",
+  clear: "清除",
+  serverStatusLabel: "服務狀態",
+  online: "執行中",
+  error: "異常",
+  waitingTablet: "等待平板連線...",
+  connectedTo: (name, mode) => `已連線：${name} (${mode})`,
+  wifiPairing: "Wi-Fi 配對",
+  scanWithAndroid: "使用 OpenTabletLink Android 端掃描 QR Code",
+  newQr: "重新產生 QR",
+  expiresIn: (mmss) => `${mmss} 後過期`,
+  expiredClickNewQr: "已過期 — 請點擊重新產生 QR",
+  generatingQr: "正在產生 QR Code...",
+  lanLabel: "區域網路",
+  noIpv4: "無 IPv4 位址",
+  certSha: "憑證指紋",
+  usbCable: "USB 傳輸線",
+  scanUsb: "掃描 USB",
+  checkingAdb: "正在偵測 USB 裝置...",
+  tunnelActive: "USB 通道已啟用",
+  connectUsb: "連線 USB",
+  authorizeOnTablet: "請在平板上允許偵錯",
+  pairedDevices: (n) => `已配對裝置 (${n})`,
+  resetCertPairings: "重設憑證與配對",
+  noPairedYet: "尚無已配對裝置。",
+  targetDisplayMapping: "目標顯示器對應",
+  allDisplays: "全部顯示器",
+  refresh: "重新整理",
+  primary: "主螢幕",
+  offset: "位移",
+  scale: "縮放",
+  rotation: "旋轉",
+  penBackendTitle: "Windows 筆輸入後端",
+  penBackendDesc:
+    "Synthetic Pointer API 免驅動且支援次像素精度；vmulti 為可選相容驅動。",
+  syntheticRecommended: "Synthetic Pointer API（推薦）",
+  subpixelReady: "次像素就緒",
+  standard: "標準模式",
+  syntheticDesc: "Windows 原生免驅動筆輸入，支援 1024 階壓感、傾斜與懸浮。",
+  vmultiDriver: "vmulti 虛擬 HID 驅動",
+  detected: "已偵測到",
+  notInstalled: "未安裝",
+  vmultiDesc: "使用已安裝的 vmulti 核心虛擬 HID 驅動（相容模式）。",
+  pressureCurveTitle: "全域壓感靈敏度",
+  pressureCurveDesc: "調整全域壓感曲線（50% 較硬 — 300% 較輕）",
+  osuReadyTitle: "osu! 遊戲模式（Raw Input）已就緒",
+  osuReadyDesc:
+    "在 Android 平板切換為遊戲模式後，座標將直接 1:1 對應為無平滑絕對滑鼠輸入。",
+  linkQualityTitle: "即時連線品質與卡頓監測",
+  effectiveRate: "實際回報率",
+  intervalP50: "中位間隔 (p50)",
+  intervalP95: "高分位間隔 (p95)",
+  stallsLabel: "卡頓次數 (>=60ms)",
+  maxMs: (ms) => `最大 ${ms} ms`,
+  gradeExcellent: "極佳",
+  gradeGood: "良好",
+  gradeFair: "普通",
+  gradePoor: "較差",
+  toastAllDisplays: "已對應至全部顯示器",
+  toastDisplayN: (n) => `已對應至顯示器 ${n}`,
+  toastBackendSwitched: (b) => `筆輸入後端已切換為 ${b}`,
+  toastDeviceRemoved: "已移除此配對裝置",
+  toastSecurityReset: "已重新產生憑證並清除所有配對",
+};
+
+const JA: Messages = {
+  followSystem: "システムに従う",
+  language: "言語",
+  languageDesc: "デフォルトでOSの言語設定に従います。",
+  navConnect: "接続とペアリング",
+  navMonitors: "ディスプレイ設定",
+  navSettings: "入力と設定",
+  navDiagnostics: "接続品質",
+  openPenTest: "ペンテストキャンバスを開く",
+  penTestTitle: "ペンテストキャンバス",
+  pos: "座標",
+  pressure: "筆圧",
+  tilt: "傾き",
+  ready: "待機中",
+  clear: "クリア",
+  serverStatusLabel: "サーバー",
+  online: "稼働中",
+  error: "エラー",
+  waitingTablet: "タブレット待機中...",
+  connectedTo: (name, mode) => `接続中: ${name} (${mode})`,
+  wifiPairing: "Wi-Fi ペアリング",
+  scanWithAndroid: "OpenTabletLink AndroidアプリでQRコードをスキャン",
+  newQr: "QRを更新",
+  expiresIn: (mmss) => `残り ${mmss}`,
+  expiredClickNewQr: "期限切れ — QRを更新してください",
+  generatingQr: "QRコード生成中...",
+  lanLabel: "LAN",
+  noIpv4: "IPv4なし",
+  certSha: "証明書フィンガープリント",
+  usbCable: "USB ケーブル",
+  scanUsb: "USBを再スキャン",
+  checkingAdb: "USBデバイスを確認中...",
+  tunnelActive: "USB接続済み",
+  connectUsb: "USB接続",
+  authorizeOnTablet: "タブレット側で許可してください",
+  pairedDevices: (n) => `ペアリング済みデバイス (${n})`,
+  resetCertPairings: "証明書とペアリングをリセット",
+  noPairedYet: "ペアリング済みのデバイスはありません。",
+  targetDisplayMapping: "出力先ディスプレイ",
+  allDisplays: "すべてのディスプレイ",
+  refresh: "更新",
+  primary: "メイン",
+  offset: "位置",
+  scale: "拡大率",
+  rotation: "回転",
+  penBackendTitle: "Windows ペン入力バックエンド",
+  penBackendDesc:
+    "Synthetic Pointer APIはドライバ不要でサブピクセル精度に対応。vmultiは互換用オプションです。",
+  syntheticRecommended: "Synthetic Pointer API（推奨）",
+  subpixelReady: "サブピクセル対応",
+  standard: "標準",
+  syntheticDesc: "ドライバ不要のWindows標準ペン入力。1024段階筆圧・傾き・ホバー対応。",
+  vmultiDriver: "vmulti 仮想HIDドライバ",
+  detected: "検出済み",
+  notInstalled: "未インストール",
+  vmultiDesc: "インストール済みのvmulti仮想HIDドライバを使用します。",
+  pressureCurveTitle: "筆圧感度カーブ",
+  pressureCurveDesc: "全体の筆圧レスポンスを調整（50% 硬め 〜 300% 軽め）",
+  osuReadyTitle: "osu! ゲーミングモード（Raw Input）対応",
+  osuReadyDesc:
+    "タブレット側でゲーミングモードを有効にすると、カーソル補間なしの1:1絶対座標マウス入力に切り替わります。",
+  linkQualityTitle: "リアルタイム接続品質・遅延モニター",
+  effectiveRate: "実効レポートレート",
+  intervalP50: "間隔 p50",
+  intervalP95: "間隔 p95",
+  stallsLabel: "遅延スパイク (>=60ms)",
+  maxMs: (ms) => `最大 ${ms} ms`,
+  gradeExcellent: "最高",
+  gradeGood: "良好",
+  gradeFair: "普通",
+  gradePoor: "不安定",
+  toastAllDisplays: "すべてのディスプレイに設定しました",
+  toastDisplayN: (n) => `ディスプレイ ${n} に設定しました`,
+  toastBackendSwitched: (b) => `ペンバックエンドを ${b} に切り替えました`,
+  toastDeviceRemoved: "ペアリング済みデバイスを削除しました",
+  toastSecurityReset: "証明書を再生成し、すべてのペアリングを解除しました",
+};
+
+const DICTIONARIES: Record<ResolvedLocale, Messages> = {
+  en: EN,
+  "zh-CN": ZH_CN,
+  "zh-TW": ZH_TW,
+  ja: JA,
+};
+
+export function getMessages(setting: LanguageSetting): Messages {
+  return DICTIONARIES[resolveLocale(setting)];
+}

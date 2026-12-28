@@ -1,0 +1,22 @@
+# Third-party reference archives
+*.apks
+*.apk
+
+# PC Server (Tauri + Rust + React)
+pc-server/node_modules/
+pc-server/dist/
+pc-server/src-tauri/target/
+pc-server/src-tauri/gen/
+
+# Android Tablet (Gradle + Jetpack Compose)
+android-tablet/.gradle/
+android-tablet/build/
+android-tablet/app/build/
+android-tablet/local.properties
+android-tablet/.idea/
+*.iml
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.log

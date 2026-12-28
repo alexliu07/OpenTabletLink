@@ -1,0 +1,440 @@
+package com.opentabletlink.input
+
+import android.graphics.RectF
+import android.os.SystemClock
+import android.util.DisplayMetrics
+import android.view.MotionEvent
+import com.opentabletlink.data.BarrelButtonMode
+import com.opentabletlink.data.HidKeys
+import com.opentabletlink.data.HidModifiers
+import com.opentabletlink.data.InputMode
+import com.opentabletlink.data.PassiveClutchMode
+import com.opentabletlink.data.TabletSettings
+import com.opentabletlink.net.TabletGrpcClient
+import com.opentabletlink.proto.AbsoluteMouseEvent
+import com.opentabletlink.proto.KeyboardEvent
+import com.opentabletlink.proto.MouseEvent
+import com.opentabletlink.proto.PenEvent
+import com.opentabletlink.proto.TouchEvent
+import com.opentabletlink.proto.TouchGestureKind
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+data class RawPointerSample(
+    val screenX: Float,
+    val screenY: Float,
+    val pressure: Float,
+    val tiltRad: Float,
+    val orientationRad: Float,
+    val actionMasked: Int,
+    val toolType: Int,
+    val buttonState: Int,
+    val eventTimeMs: Long
+)
+
+data class TrailPoint(
+    val x: Float,
+    val y: Float,
+    val pressure: Float,
+    val timestampMs: Long,
+    val strokeStart: Boolean
+)
+
+data class LocalInputStats(
+    val measuredHz: Float = 0f,
+    val p50IntervalMs: Float = 0f,
+    val activePressure: Float = 0f,
+    val isHovering: Boolean = false
+)
+
+/**
+ * High-rate stylus & osu! input processing engine.
+ *
+ * Receives unbatched samples from `MainActivity.dispatchTouchEvent` (supporting up to 240 Hz),
+ * maps physical millimeter areas via hardware `xdpi/ydpi`, applies pressure curve / Simulated Hover
+ * / Passive Clutch, and routes events to the active gRPC stream.
+ */
+class TabletInputEngine(
+    private val grpcClient: TabletGrpcClient,
+    private val displayMetrics: DisplayMetrics
+) {
+    @Volatile var settings: TabletSettings = TabletSettings()
+    @Volatile var surfaceBoundsInWindow: RectF = RectF()
+    @Volatile var activeSurfaceActive: Boolean = false
+    @Volatile var clutchHeld: Boolean = false
+    @Volatile var targetMonitorAspect: Float = 16f / 9f
+
+    private val _stats = MutableStateFlow(LocalInputStats())
+    val stats: StateFlow<LocalInputStats> = _stats.asStateFlow()
+
+    private val _trailPoints = MutableStateFlow<List<TrailPoint>>(emptyList())
+    val trailPoints: StateFlow<List<TrailPoint>> = _trailPoints.asStateFlow()
+
+    private var lastSentUs = 0L
+    private var lastTrackpadX = Float.NaN
+    private var lastTrackpadY = Float.NaN
+    private var simHoverEngaged = false
+    private var prevBarrelShortcutDown = false
+
+    private val intervalWindow = ArrayDeque<Float>(128)
+    private var lastSampleTimeNs = 0L
+    private var lastStatsPublishMs = 0L
+
+    private val heldModifiers = mutableSetOf<Int>()
+    private val heldHidKeys = linkedSetOf<Int>()
+
+    /**
+     * Compute active drawing rectangle (in surface-local pixel coordinates), honoring either:
+     * - osu! Expert Mode physical millimeter dimensions (`fixedAreaWidthMm` x `fixedAreaHeightMm`)
+     *   converted using hardware `DisplayMetrics.xdpi` / `ydpi`, OR
+     * - Percentage scale (`tabletAreaScale`) with optional monitor aspect ratio lock.
+     */
+    fun computeActiveAreaRect(surfaceW: Float, surfaceH: Float): RectF {
+        if (surfaceW <= 1f || surfaceH <= 1f) return RectF(0f, 0f, 1f, 1f)
+        val s = settings
+
+        var rectW: Float
+        var rectH: Float
+        if (s.fixedAreaEnabled) {
+            val xdpi = displayMetrics.xdpi.takeIf { it > 40f } ?: displayMetrics.densityDpi.toFloat()
+            val ydpi = displayMetrics.ydpi.takeIf { it > 40f } ?: displayMetrics.densityDpi.toFloat()
+            rectW = (s.fixedAreaWidthMm / 25.4f) * xdpi
+            rectH = if (s.lockMonitorAspectRatio) {
+                rectW / targetMonitorAspect.coerceIn(0.25f, 4.0f)
+            } else {
+                (s.fixedAreaHeightMm / 25.4f) * ydpi
+            }
+            // Clamp to available surface while preserving aspect ratio
+            if (rectW > surfaceW || rectH > surfaceH) {
+                val fit = minOf(surfaceW / rectW, surfaceH / rectH)
+                rectW *= fit
+                rectH *= fit
+            }
+        } else {
+            val scale = s.tabletAreaScale.coerceIn(0.3f, 1.0f)
+            if (s.lockMonitorAspectRatio) {
+                val aspect = targetMonitorAspect.coerceIn(0.25f, 4.0f)
+                val maxW: Float
+                val maxH: Float
+                if (surfaceW / surfaceH > aspect) {
+                    maxH = surfaceH
+                    maxW = maxH * aspect
+                } else {
+                    maxW = surfaceW
+                    maxH = maxW / aspect
+                }
+                rectW = maxW * scale
+                rectH = maxH * scale
+            } else {
+                rectW = surfaceW * scale
+                rectH = surfaceH * scale
+            }
+        }
+
+        val cx = (rectW / 2f) + s.tabletAreaOffsetX.coerceIn(0f, 1f) * (surfaceW - rectW)
+        val cy = (rectH / 2f) + s.tabletAreaOffsetY.coerceIn(0f, 1f) * (surfaceH - rectH)
+        return RectF(cx - rectW / 2f, cy - rectH / 2f, cx + rectW / 2f, cy + rectH / 2f)
+    }
+
+    fun onRawPointerSample(sample: RawPointerSample) {
+        if (!activeSurfaceActive) return
+        val bounds = surfaceBoundsInWindow
+        if (bounds.width() <= 1f || bounds.height() <= 1f) return
+
+        val localX = sample.screenX - bounds.left
+        val localY = sample.screenY - bounds.top
+        if (localX < 0f || localY < 0f || localX > bounds.width() || localY > bounds.height()) {
+            return
+        }
+
+        val isStylus = sample.toolType == MotionEvent.TOOL_TYPE_STYLUS ||
+            sample.toolType == MotionEvent.TOOL_TYPE_ERASER
+        val s = settings
+
+        // Active stylus mode ignores accidental palm/finger touches
+        if (s.inputMode == InputMode.ACTIVE_STYLUS && !isStylus) {
+            return
+        }
+
+        // Report-rate pacing (always allow down/up/hover-exit transitions immediately!)
+        val nowUs = SystemClock.elapsedRealtimeNanos() / 1000L
+        val isTransition = sample.actionMasked != MotionEvent.ACTION_MOVE &&
+            sample.actionMasked != MotionEvent.ACTION_HOVER_MOVE
+        val minIntervalUs = (1_000_000L / s.reportRate.hz.coerceIn(30, 240))
+        if (!isTransition && (nowUs - lastSentUs) < minIntervalUs) {
+            return
+        }
+        lastSentUs = nowUs
+
+        recordTelemetry(sample.pressure, sample.actionMasked == MotionEvent.ACTION_HOVER_MOVE)
+
+        when (s.inputMode) {
+            InputMode.TRACKPAD_MOUSE -> handleTrackpad(localX, localY, sample, nowUs)
+            InputMode.OSU_GAMING_RAW -> handleOsuAbsolute(localX, localY, bounds, sample, nowUs)
+            InputMode.ACTIVE_STYLUS, InputMode.PASSIVE_STYLUS ->
+                handlePen(localX, localY, bounds, sample, isStylus, nowUs)
+        }
+    }
+
+    private fun handleOsuAbsolute(
+        localX: Float,
+        localY: Float,
+        bounds: RectF,
+        sample: RawPointerSample,
+        nowUs: Long
+    ) {
+        val area = computeActiveAreaRect(bounds.width(), bounds.height())
+        val nx = ((localX - area.left) / area.width().coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val ny = ((localY - area.top) / area.height().coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+        val isDown = sample.actionMasked == MotionEvent.ACTION_DOWN ||
+            sample.actionMasked == MotionEvent.ACTION_MOVE
+        val barrel = (sample.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+        val buttons = (if (isDown) 1 else 0) or (if (barrel) 2 else 0)
+
+        grpcClient.sendAbsoluteMouse(
+            AbsoluteMouseEvent.newBuilder()
+                .setX(nx)
+                .setY(ny)
+                .setButtons(buttons)
+                .setClientTimestampUs(nowUs)
+                .build()
+        )
+
+        if (settings.canvasOverlayEnabled && isDown) {
+            appendTrail(localX, localY, 0.7f, sample.actionMasked == MotionEvent.ACTION_DOWN)
+        }
+    }
+
+    private fun handlePen(
+        localX: Float,
+        localY: Float,
+        bounds: RectF,
+        sample: RawPointerSample,
+        isStylus: Boolean,
+        nowUs: Long
+    ) {
+        val s = settings
+        val area = computeActiveAreaRect(bounds.width(), bounds.height())
+        val nx = ((localX - area.left) / area.width().coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val ny = ((localY - area.top) / area.height().coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+        val rawTouchContact = sample.actionMasked == MotionEvent.ACTION_DOWN ||
+            sample.actionMasked == MotionEvent.ACTION_MOVE
+        val inRange = sample.actionMasked != MotionEvent.ACTION_HOVER_EXIT &&
+            sample.actionMasked != MotionEvent.ACTION_CANCEL
+
+        var tipDown = rawTouchContact
+        var pressure = if (s.pressureEnabled) {
+            applyCurve(sample.pressure, s.pressureSensitivity)
+        } else if (rawTouchContact) {
+            1.0f
+        } else {
+            0.0f
+        }
+
+        // Simulated Hover for active pens without hardware hover
+        if (s.inputMode == InputMode.ACTIVE_STYLUS && s.simulatedHoverEnabled && rawTouchContact) {
+            if (!simHoverEngaged && sample.pressure >= s.simulatedHoverThreshold) {
+                simHoverEngaged = true
+            } else if (simHoverEngaged && sample.pressure < s.simulatedHoverThreshold * 0.75f) {
+                simHoverEngaged = false
+            }
+            tipDown = simHoverEngaged
+            if (!tipDown) pressure = 0f
+        } else if (!rawTouchContact) {
+            simHoverEngaged = false
+        }
+
+        // Passive mode Draw/Hover Clutch override
+        if (s.inputMode == InputMode.PASSIVE_STYLUS && rawTouchContact) {
+            tipDown = when (s.passiveClutchMode) {
+                PassiveClutchMode.HOLD_TO_HOVER -> !clutchHeld
+                PassiveClutchMode.HOLD_TO_DRAW -> clutchHeld
+            }
+            pressure = if (tipDown) 1.0f else 0.0f
+        }
+
+        // Barrel button behavior
+        val rawBarrel = (sample.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+        val hardwareEraser = sample.toolType == MotionEvent.TOOL_TYPE_ERASER
+        var eraser = hardwareEraser
+        var barrel = false
+        when (s.barrelButtonMode) {
+            BarrelButtonMode.DEFAULT -> barrel = rawBarrel
+            BarrelButtonMode.ERASER_WHILE_HELD -> if (rawBarrel) eraser = true
+            BarrelButtonMode.UNDO_SHORTCUT -> {
+                if (rawBarrel && !prevBarrelShortcutDown) {
+                    triggerShortcutTap(HidModifiers.CTRL, listOf(HidKeys.Z))
+                }
+            }
+        }
+        prevBarrelShortcutDown = rawBarrel
+
+        // Convert Android polar (tilt, orientation) -> Windows Cartesian (tiltX, tiltY) in degrees
+        val tiltDeg = Math.toDegrees(sample.tiltRad.toDouble()).toFloat()
+        val tiltX = (sin(sample.orientationRad.toDouble()) * tiltDeg).toFloat().coerceIn(-90f, 90f)
+        val tiltY = (-cos(sample.orientationRad.toDouble()) * tiltDeg).toFloat().coerceIn(-90f, 90f)
+
+        grpcClient.sendPen(
+            PenEvent.newBuilder()
+                .setX(nx)
+                .setY(ny)
+                .setPressure(if (tipDown) pressure else 0f)
+                .setTiltX(if (isStylus) tiltX else 0f)
+                .setTiltY(if (isStylus) tiltY else 0f)
+                .setInRange(inRange)
+                .setTipDown(tipDown)
+                .setBarrelButton(barrel)
+                .setEraser(eraser)
+                .setClientTimestampUs(nowUs)
+                .build()
+        )
+
+        if (s.canvasOverlayEnabled && tipDown) {
+            appendTrail(localX, localY, pressure.coerceAtLeast(0.2f), sample.actionMasked == MotionEvent.ACTION_DOWN)
+        }
+    }
+
+    private fun handleTrackpad(localX: Float, localY: Float, sample: RawPointerSample, nowUs: Long) {
+        when (sample.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastTrackpadX = localX
+                lastTrackpadY = localY
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!lastTrackpadX.isNaN()) {
+                    val dx = ((localX - lastTrackpadX) * 1.4f).roundToInt()
+                    val dy = ((localY - lastTrackpadY) * 1.4f).roundToInt()
+                    if (dx != 0 || dy != 0) {
+                        grpcClient.sendMouse(
+                            MouseEvent.newBuilder()
+                                .setDx(dx)
+                                .setDy(dy)
+                                .setClientTimestampUs(nowUs)
+                                .build()
+                        )
+                    }
+                }
+                lastTrackpadX = localX
+                lastTrackpadY = localY
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                lastTrackpadX = Float.NaN
+                lastTrackpadY = Float.NaN
+            }
+        }
+    }
+
+    fun sendGestureScroll(deltaX: Float, deltaY: Float) {
+        grpcClient.sendTouch(
+            TouchEvent.newBuilder()
+                .setGesture(TouchGestureKind.TOUCH_GESTURE_SCROLL)
+                .setDeltaX(deltaX)
+                .setDeltaY(deltaY)
+                .setClientTimestampUs(SystemClock.elapsedRealtimeNanos() / 1000L)
+                .build()
+        )
+    }
+
+    fun sendGestureZoom(scaleDelta: Float) {
+        grpcClient.sendTouch(
+            TouchEvent.newBuilder()
+                .setGesture(TouchGestureKind.TOUCH_GESTURE_ZOOM)
+                .setScaleDelta(scaleDelta)
+                .setClientTimestampUs(SystemClock.elapsedRealtimeNanos() / 1000L)
+                .build()
+        )
+    }
+
+    fun sendMouseClick(right: Boolean = false) {
+        val mask = if (right) 2 else 1
+        val ts = SystemClock.elapsedRealtimeNanos() / 1000L
+        grpcClient.sendMouse(MouseEvent.newBuilder().setButtons(mask).setClientTimestampUs(ts).build())
+        grpcClient.sendMouse(MouseEvent.newBuilder().setButtons(0).setClientTimestampUs(ts + 5000).build())
+    }
+
+    /** HID 6KRO hold/release shortcut support. */
+    fun setShortcutPressed(modifiers: Int, hidKeys: List<Int>, pressed: Boolean) {
+        if (pressed) {
+            if (modifiers != 0) heldModifiers.add(modifiers)
+            hidKeys.forEach { if (heldHidKeys.size < 6) heldHidKeys.add(it) }
+        } else {
+            if (modifiers != 0) heldModifiers.remove(modifiers)
+            hidKeys.forEach { heldHidKeys.remove(it) }
+        }
+        val combinedMod = heldModifiers.fold(0) { acc, m -> acc or m }
+        grpcClient.sendKeyboard(
+            KeyboardEvent.newBuilder()
+                .setModifiers(combinedMod)
+                .addAllHidKeyCodes(heldHidKeys.take(6))
+                .setClientTimestampUs(SystemClock.elapsedRealtimeNanos() / 1000L)
+                .build()
+        )
+    }
+
+    fun triggerShortcutTap(modifiers: Int, hidKeys: List<Int>) {
+        val ts = SystemClock.elapsedRealtimeNanos() / 1000L
+        grpcClient.sendKeyboard(
+            KeyboardEvent.newBuilder()
+                .setModifiers(modifiers)
+                .addAllHidKeyCodes(hidKeys.take(6))
+                .setClientTimestampUs(ts)
+                .build()
+        )
+        grpcClient.sendKeyboard(
+            KeyboardEvent.newBuilder()
+                .setModifiers(0)
+                .setClientTimestampUs(ts + 5000)
+                .build()
+        )
+    }
+
+    fun clearTrails() {
+        _trailPoints.value = emptyList()
+    }
+
+    private fun appendTrail(x: Float, y: Float, pressure: Float, start: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        val cutoff = now - settings.canvasOverlayFadeoutMs
+        val current = _trailPoints.value.filter { it.timestampMs >= cutoff }.takeLast(320)
+        _trailPoints.value = current + TrailPoint(x, y, pressure, now, start)
+    }
+
+    private fun applyCurve(raw: Float, sensitivity: Float): Float {
+        val p = raw.coerceIn(0f, 1f)
+        if (p <= 0f) return 0f
+        return p.pow(1f / sensitivity.coerceIn(0.5f, 3.0f)).coerceIn(0f, 1f)
+    }
+
+    private fun recordTelemetry(pressure: Float, hovering: Boolean) {
+        val nowNs = SystemClock.elapsedRealtimeNanos()
+        if (lastSampleTimeNs > 0L) {
+            val dtMs = (nowNs - lastSampleTimeNs) / 1_000_000f
+            if (dtMs in 0.5f..250f) {
+                if (intervalWindow.size >= 120) intervalWindow.removeFirst()
+                intervalWindow.addLast(dtMs)
+            }
+        }
+        lastSampleTimeNs = nowNs
+
+        val nowMs = SystemClock.uptimeMillis()
+        if (nowMs - lastStatsPublishMs >= 150L) {
+            lastStatsPublishMs = nowMs
+            val sorted = intervalWindow.sorted()
+            val p50 = if (sorted.isNotEmpty()) sorted[sorted.size / 2] else 0f
+            val hz = if (p50 > 0.1f) 1000f / p50 else 0f
+            _stats.value = LocalInputStats(
+                measuredHz = hz,
+                p50IntervalMs = p50,
+                activePressure = pressure,
+                isHovering = hovering
+            )
+        }
+    }
+}
