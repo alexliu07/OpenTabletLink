@@ -113,6 +113,7 @@ data class AppStrings(
     val statsOverlaySubtitle: String,
     val orientationLockTitle: String,
     val stallsLabel: String,
+    val reconnectingLabel: String,
     val inputModeLabels: Map<InputMode, Pair<String, String>>,
     val barrelLabels: Map<BarrelButtonMode, String>,
     val clutchLabels: Map<PassiveClutchMode, String>,
@@ -207,6 +208,7 @@ val EnStrings = AppStrings(
     statsOverlaySubtitle = "Show real-time Hz, p50 interval and stall counter",
     orientationLockTitle = "Screen Orientation Lock",
     stallsLabel = "stalls",
+    reconnectingLabel = "Reconnecting…",
     inputModeLabels = mapOf(
         InputMode.ACTIVE_STYLUS to ("Active Stylus" to "Pressure, tilt & hover (S Pen / USI / M-Pencil)"),
         InputMode.PASSIVE_STYLUS to ("Passive / Finger" to "Capacitive stylus or finger with Draw/Hover Clutch"),
@@ -325,6 +327,7 @@ val ZhCnStrings = AppStrings(
     statsOverlaySubtitle = "显示实时 Hz、中位间隔与卡顿次数",
     orientationLockTitle = "屏幕方向锁定",
     stallsLabel = "卡顿",
+    reconnectingLabel = "正在自动重连…",
     inputModeLabels = mapOf(
         InputMode.ACTIVE_STYLUS to ("主动压感笔" to "支持压感、倾斜与悬停（S Pen / USI / M-Pencil 等）"),
         InputMode.PASSIVE_STYLUS to ("被动笔 / 手指" to "普通电容笔或手指，搭配悬浮悬停切换键"),
@@ -443,6 +446,7 @@ val ZhTwStrings = AppStrings(
     statsOverlaySubtitle = "顯示即時 Hz、中位間隔與卡頓次數",
     orientationLockTitle = "螢幕方向鎖定",
     stallsLabel = "卡頓",
+    reconnectingLabel = "正在自動重新連線…",
     inputModeLabels = mapOf(
         InputMode.ACTIVE_STYLUS to ("主動壓感筆" to "支援壓感、傾斜與懸浮（S Pen / USI / M-Pencil 等）"),
         InputMode.PASSIVE_STYLUS to ("被動筆 / 手指" to "一般電容筆或手指，搭配懸浮切換鍵"),
@@ -561,6 +565,7 @@ val JaStrings = AppStrings(
     statsOverlaySubtitle = "実効Hz・p50間隔・遅延回数をリアルタイム表示",
     orientationLockTitle = "画面の向きを固定",
     stallsLabel = "遅延",
+    reconnectingLabel = "自動再接続中…",
     inputModeLabels = mapOf(
         InputMode.ACTIVE_STYLUS to ("アクティブスタイラス" to "筆圧・傾き・ホバー対応（S Pen / USI / M-Pencil等）"),
         InputMode.PASSIVE_STYLUS to ("パッシブペン / 指" to "通常のタッチペンや指＋ホバー切替ボタン"),

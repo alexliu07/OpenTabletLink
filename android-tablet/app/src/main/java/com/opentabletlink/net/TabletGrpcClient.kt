@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit
 sealed class ConnectionState {
     data object Disconnected : ConnectionState()
     data class Connecting(val label: String) : ConnectionState()
+    data class Reconnecting(val label: String, val attempt: Int) : ConnectionState()
     data class Connected(
         val serverName: String,
         val host: String,
@@ -56,6 +57,8 @@ class TabletGrpcClient(
     val linkQuality: StateFlow<LinkQuality?> = _linkQuality.asStateFlow()
 
     @Volatile private var channel: ManagedChannel? = null
+    @Volatile private var activeCreds: HmacCallCredentials? = null
+    @Volatile private var activeTransport: ConnectionTransport = ConnectionTransport.WIFI
     @Volatile private var penStream: StreamObserver<PenEvent>? = null
     @Volatile private var absMouseStream: StreamObserver<AbsoluteMouseEvent>? = null
     @Volatile private var mouseStream: StreamObserver<MouseEvent>? = null
@@ -104,15 +107,24 @@ class TabletGrpcClient(
         Result.failure(lastError ?: IllegalStateException("Could not reach PC on port ${qr.port}"))
     }
 
-    suspend fun connectWifi(server: PairedServer, overrideHost: String? = null): Result<HandshakeResponse> =
+    suspend fun connectWifi(
+        server: PairedServer,
+        overrideHost: String? = null,
+        isReconnect: Boolean = false,
+        attempt: Int = 1
+    ): Result<HandshakeResponse> =
         withContext(Dispatchers.IO) {
-            disconnect()
+            closeTransportOnly()
             val candidates = buildList {
                 if (!overrideHost.isNullOrBlank()) add(overrideHost)
                 addAll(server.hosts)
             }.distinct()
 
-            _connectionState.value = ConnectionState.Connecting("Connecting to ${server.serverName}...")
+            _connectionState.value = if (isReconnect) {
+                ConnectionState.Reconnecting(server.serverName, attempt)
+            } else {
+                ConnectionState.Connecting("Connecting to ${server.serverName}...")
+            }
             var lastError: Exception? = null
 
             for (host in candidates) {
@@ -131,17 +143,29 @@ class TabletGrpcClient(
                 }
             }
             val msg = lastError?.message ?: "Unreachable. Check Wi-Fi and port ${server.port} firewall."
-            _connectionState.value = ConnectionState.Error(msg)
+            _connectionState.value = if (isReconnect) {
+                ConnectionState.Reconnecting(server.serverName, attempt)
+            } else {
+                ConnectionState.Error(msg)
+            }
             Result.failure(lastError ?: IllegalStateException(msg))
         }
 
     /**
      * Connect over USB via `adb reverse tcp:57112 tcp:57112` on loopback 127.0.0.1:57112.
      */
-    suspend fun connectUsb(usbPort: Int = 57112): Result<HandshakeResponse> =
+    suspend fun connectUsb(
+        usbPort: Int = 57112,
+        isReconnect: Boolean = false,
+        attempt: Int = 1
+    ): Result<HandshakeResponse> =
         withContext(Dispatchers.IO) {
-            disconnect()
-            _connectionState.value = ConnectionState.Connecting("Connecting over USB...")
+            closeTransportOnly()
+            _connectionState.value = if (isReconnect) {
+                ConnectionState.Reconnecting("USB", attempt)
+            } else {
+                ConnectionState.Connecting("Connecting over USB...")
+            }
             try {
                 val ch = OkHttpChannelBuilder.forAddress("127.0.0.1", usbPort)
                     .usePlaintext()
@@ -156,10 +180,40 @@ class TabletGrpcClient(
                 Result.success(resp)
             } catch (e: Exception) {
                 val msg = "USB tunnel unavailable on 127.0.0.1:$usbPort. Click 'Connect USB' in PC Server."
-                _connectionState.value = ConnectionState.Error(msg)
+                _connectionState.value = if (isReconnect) {
+                    ConnectionState.Reconnecting("USB", attempt)
+                } else {
+                    ConnectionState.Error(msg)
+                }
                 Result.failure(IllegalStateException(msg, e))
             }
         }
+
+    /**
+     * Fast 1.5s liveness probe used on `Activity.onResume()` to catch half-open TCP sockets
+     * silently dropped by Android while the app was in the background.
+     */
+    suspend fun verifyAlive(): Boolean = withContext(Dispatchers.IO) {
+        val ch = channel ?: return@withContext false
+        if (ch.isShutdown || ch.isTerminated) return@withContext false
+        try {
+            val stub = TabletLinkServiceGrpc.newBlockingStub(ch)
+                .let { s -> activeCreds?.let { s.withCallCredentials(it) } ?: s }
+                .withDeadlineAfter(1500, TimeUnit.MILLISECONDS)
+            val resp = stub.handshake(
+                HandshakeRequest.newBuilder()
+                    .setClientId(clientId)
+                    .setClientName(clientName)
+                    .setClientVersion("1.0.0")
+                    .setProtocolVersion(1)
+                    .setTransportMode(activeTransport.wireName)
+                    .build()
+            )
+            resp.ok
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private fun finishHandshakeAndOpenStreams(
         ch: ManagedChannel,
@@ -189,11 +243,13 @@ class TabletGrpcClient(
             .let { if (creds != null) it.withCallCredentials(creds) else it }
 
         channel = ch
-        penStream = asyncStub.streamPenEvents(ackObserver("pen"))
-        absMouseStream = asyncStub.streamAbsoluteMouseEvents(ackObserver("osu_abs"))
-        mouseStream = asyncStub.streamMouseEvents(ackObserver("mouse"))
-        touchStream = asyncStub.streamTouchEvents(ackObserver("touch"))
-        keyboardStream = asyncStub.streamKeyboardEvents(ackObserver("keyboard"))
+        activeCreds = creds
+        activeTransport = transport
+        penStream = asyncStub.streamPenEvents(ackObserver("pen", ch))
+        absMouseStream = asyncStub.streamAbsoluteMouseEvents(ackObserver("osu_abs", ch))
+        mouseStream = asyncStub.streamMouseEvents(ackObserver("mouse", ch))
+        touchStream = asyncStub.streamTouchEvents(ackObserver("touch", ch))
+        keyboardStream = asyncStub.streamKeyboardEvents(ackObserver("keyboard", ch))
 
         asyncStub.observeServerInfo(
             ObserveServerInfoRequest.newBuilder().setClientId(clientId).build(),
@@ -212,8 +268,16 @@ class TabletGrpcClient(
                 override fun onNext(value: LinkQuality) {
                     _linkQuality.value = value
                 }
-                override fun onError(t: Throwable) {}
-                override fun onCompleted() {}
+                override fun onError(t: Throwable) {
+                    if (channel === ch && _connectionState.value is ConnectionState.Connected) {
+                        _connectionState.value = ConnectionState.Error("Link lost: ${t.message}")
+                    }
+                }
+                override fun onCompleted() {
+                    if (channel === ch && _connectionState.value is ConnectionState.Connected) {
+                        _connectionState.value = ConnectionState.Error("Server closed connection")
+                    }
+                }
             }
         )
 
@@ -262,7 +326,7 @@ class TabletGrpcClient(
         }
     }
 
-    fun disconnect() {
+    private fun closeTransportOnly() {
         runCatching { penStream?.onCompleted() }
         runCatching { absMouseStream?.onCompleted() }
         runCatching { mouseStream?.onCompleted() }
@@ -273,8 +337,13 @@ class TabletGrpcClient(
         mouseStream = null
         touchStream = null
         keyboardStream = null
+        activeCreds = null
         runCatching { channel?.shutdownNow() }
         channel = null
+    }
+
+    fun disconnect() {
+        closeTransportOnly()
         _serverInfo.value = null
         _linkQuality.value = null
         _connectionState.value = ConnectionState.Disconnected
@@ -289,10 +358,10 @@ class TabletGrpcClient(
             .build()
     }
 
-    private fun ackObserver(name: String) = object : StreamObserver<StreamAck> {
+    private fun ackObserver(name: String, ownerChannel: ManagedChannel) = object : StreamObserver<StreamAck> {
         override fun onNext(value: StreamAck) {}
         override fun onError(t: Throwable) {
-            if (_connectionState.value is ConnectionState.Connected) {
+            if (channel === ownerChannel && _connectionState.value is ConnectionState.Connected) {
                 _connectionState.value = ConnectionState.Error("Stream '$name' closed: ${t.message}")
             }
         }

@@ -12,15 +12,23 @@ import com.opentabletlink.net.ConnectionState
 import com.opentabletlink.net.MdnsDiscoveryManager
 import com.opentabletlink.net.TabletGrpcClient
 import com.opentabletlink.usb.UsbAdbMonitor
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class AppScreen {
     CONNECT,
     TABLET,
     SETTINGS
+}
+
+private sealed class LastConnectionTarget {
+    data class Wifi(val server: PairedServer, val lastHost: String?) : LastConnectionTarget()
+    data class Usb(val port: Int = 57112) : LastConnectionTarget()
 }
 
 class TabletViewModel(application: Application) : AndroidViewModel(application) {
@@ -49,6 +57,10 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    @Volatile private var lastTarget: LastConnectionTarget? = null
+    @Volatile private var appInForeground: Boolean = true
+    private var reconnectJob: Job? = null
+
     init {
         inputEngine.settings = _settings.value
         mdns.start()
@@ -69,6 +81,15 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+
+        // Automatically reconnect whenever an active session drops while the app is in foreground
+        viewModelScope.launch {
+            grpcClient.connectionState.collect { state ->
+                if (state is ConnectionState.Error && lastTarget != null && appInForeground) {
+                    startAutoReconnect(immediate = false)
+                }
+            }
+        }
     }
 
     fun navigateTo(dest: AppScreen) {
@@ -83,12 +104,87 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun navigateBackFromSettings() {
-        val target = if (screenBeforeSettings == AppScreen.TABLET && isConnected()) {
+        val target = if (screenBeforeSettings == AppScreen.TABLET && (isConnected() || lastTarget != null)) {
             AppScreen.TABLET
         } else {
             AppScreen.CONNECT
         }
         navigateTo(target)
+    }
+
+    fun onAppPaused() {
+        appInForeground = false
+        reconnectJob?.cancel()
+        reconnectJob = null
+    }
+
+    fun onAppResumed() {
+        appInForeground = true
+        val target = lastTarget ?: return
+        viewModelScope.launch {
+            val state = grpcClient.connectionState.value
+            if (state is ConnectionState.Connected) {
+                // Probe existing socket immediately; Android often kills background TCP sockets silently
+                val alive = grpcClient.verifyAlive()
+                if (!alive && appInForeground && lastTarget == target) {
+                    startAutoReconnect(immediate = true)
+                }
+            } else if (state !is ConnectionState.Connecting) {
+                startAutoReconnect(immediate = true)
+            }
+        }
+    }
+
+    fun retryReconnectNow() {
+        if (lastTarget != null) {
+            startAutoReconnect(immediate = true)
+        }
+    }
+
+    private fun startAutoReconnect(immediate: Boolean) {
+        if (reconnectJob?.isActive == true && !immediate) return
+        reconnectJob?.cancel()
+        val target = lastTarget ?: return
+
+        reconnectJob = viewModelScope.launch {
+            val delaysMs = longArrayOf(1000L, 2000L, 3000L, 5000L)
+            var attempt = 0
+            if (!immediate) {
+                delay(800L)
+            }
+            while (isActive && appInForeground && lastTarget != null) {
+                attempt++
+                val res = when (val cur = lastTarget) {
+                    is LastConnectionTarget.Wifi -> {
+                        val freshHost = mdns.servers.value
+                            .firstOrNull { it.serverId == cur.server.serverId }
+                            ?.host ?: cur.lastHost
+                        grpcClient.connectWifi(
+                            server = cur.server,
+                            overrideHost = freshHost,
+                            isReconnect = true,
+                            attempt = attempt
+                        )
+                    }
+                    is LastConnectionTarget.Usb -> {
+                        grpcClient.connectUsb(
+                            usbPort = cur.port,
+                            isReconnect = true,
+                            attempt = attempt
+                        )
+                    }
+                    null -> break
+                }
+
+                if (res.isSuccess) {
+                    _statusMessage.value = null
+                    break
+                }
+
+                val waitMs = delaysMs[(attempt - 1).coerceAtMost(delaysMs.lastIndex)]
+                delay(waitMs)
+            }
+        }
     }
 
     fun setFocusMode(enabled: Boolean) {
@@ -125,6 +221,8 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun connectWifi(server: PairedServer, discoveredHost: String? = null) {
+        reconnectJob?.cancel()
+        reconnectJob = null
         viewModelScope.launch {
             val res = grpcClient.connectWifi(server, discoveredHost)
             res.onSuccess {
@@ -135,6 +233,7 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                     }.distinct(),
                     lastConnectedMs = System.currentTimeMillis()
                 )
+                lastTarget = LastConnectionTarget.Wifi(updated, discoveredHost)
                 _pairedServers.value = store.upsertPairedServer(updated)
                 _statusMessage.value = null
                 navigateTo(AppScreen.TABLET)
@@ -145,9 +244,12 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun connectUsb() {
+        reconnectJob?.cancel()
+        reconnectJob = null
         viewModelScope.launch {
             val res = grpcClient.connectUsb(57112)
             res.onSuccess {
+                lastTarget = LastConnectionTarget.Usb(57112)
                 _statusMessage.value = null
                 navigateTo(AppScreen.TABLET)
             }.onFailure { err ->
@@ -157,6 +259,9 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun disconnect() {
+        lastTarget = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         grpcClient.disconnect()
         navigateTo(AppScreen.CONNECT)
     }

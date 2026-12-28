@@ -33,6 +33,16 @@ class MainActivity : ComponentActivity() {
     private val viewModel: TabletViewModel by viewModels()
     private val reusableCoords = MotionEvent.PointerCoords()
 
+    override fun onResume() {
+        super.onResume()
+        viewModel.onAppResumed()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        viewModel.onAppPaused()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

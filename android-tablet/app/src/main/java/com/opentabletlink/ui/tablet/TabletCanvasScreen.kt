@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +71,7 @@ import com.opentabletlink.data.DefaultArtShortcuts
 import com.opentabletlink.data.InputMode
 import com.opentabletlink.data.ShortcutButton
 import com.opentabletlink.i18n.LocalStrings
+import com.opentabletlink.net.ConnectionState
 import com.opentabletlink.ui.AppScreen
 import com.opentabletlink.ui.TabletViewModel
 import kotlin.math.roundToInt
@@ -82,6 +84,7 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
     val trails by viewModel.inputEngine.trailPoints.collectAsState()
     val localStats by viewModel.inputEngine.stats.collectAsState()
     val linkQuality by viewModel.grpcClient.linkQuality.collectAsState()
+    val connState by viewModel.grpcClient.connectionState.collectAsState()
 
     DisposableEffect(Unit) {
         viewModel.inputEngine.activeSurfaceActive = true
@@ -106,6 +109,13 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
     DisposableEffect(settings.inputMode, settings.passiveClutchVisible) {
         if (settings.inputMode != InputMode.PASSIVE_STYLUS || !settings.passiveClutchVisible) {
             viewModel.inputEngine.removeExcludedUiRect("clutch")
+        }
+        onDispose {}
+    }
+
+    DisposableEffect(connState) {
+        if (connState is ConnectionState.Connected) {
+            viewModel.inputEngine.removeExcludedUiRect("reconnect_pill")
         }
         onDispose {}
     }
@@ -244,6 +254,44 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
+                }
+            }
+
+            // Non-intrusive Auto-Reconnect Status Pill (tap to retry immediately)
+            if (connState is ConnectionState.Reconnecting || connState is ConnectionState.Error) {
+                val attempt = (connState as? ConnectionState.Reconnecting)?.attempt
+                Surface(
+                    onClick = { viewModel.retryReconnectNow() },
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 14.dp)
+                        .onGloballyPositioned { c ->
+                            val b = c.boundsInWindow()
+                            viewModel.inputEngine.setExcludedUiRect(
+                                "reconnect_pill",
+                                RectF(b.left - 8f, b.top - 8f, b.right + 8f, b.bottom + 8f)
+                            )
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            text = if (attempt != null) "${str.reconnectingLabel} (#$attempt)" else str.reconnectingLabel,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 }
             }
 
