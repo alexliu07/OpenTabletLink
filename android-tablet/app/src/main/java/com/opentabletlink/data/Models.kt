@@ -180,11 +180,11 @@ val DefaultArtShortcuts: List<ShortcutButton> = listOf(
     ShortcutButton("alt", "Eyedrop", HidModifiers.ALT, emptyList(), holdMode = true),
     ShortcutButton("size_up", "Size +", 0, listOf(HidKeys.BRACKET_RIGHT)),
     ShortcutButton("size_down", "Size -", 0, listOf(HidKeys.BRACKET_LEFT)),
-    ShortcutButton("save", "Save", HidModifiers.CTRL, listOf(HidKeys.S)),
+    ShortcutButton("esc", "Esc", 0, listOf(HidKeys.ESC)),
     ShortcutButton("shift", "Shift", HidModifiers.SHIFT, emptyList(), holdMode = true),
     ShortcutButton("copy", "Copy", HidModifiers.CTRL, listOf(HidKeys.C)),
     ShortcutButton("paste", "Paste", HidModifiers.CTRL, listOf(HidKeys.V)),
-    ShortcutButton("esc", "Esc", 0, listOf(HidKeys.ESC)),
+    ShortcutButton("save", "Save", HidModifiers.CTRL, listOf(HidKeys.S)),
     ShortcutButton("retry", "Retry", 0, listOf(HidKeys.R)),
     ShortcutButton("osu_z", "osu! Z", 0, listOf(HidKeys.Z), holdMode = true),
     ShortcutButton("osu_x", "osu! X", 0, listOf(HidKeys.X), holdMode = true)
