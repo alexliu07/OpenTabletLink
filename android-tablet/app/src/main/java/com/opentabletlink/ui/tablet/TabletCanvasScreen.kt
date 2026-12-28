@@ -6,7 +6,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -131,17 +130,6 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                     val b = coords.boundsInWindow()
                     viewModel.inputEngine.surfaceBoundsInWindow =
                         RectF(b.left, b.top, b.right, b.bottom)
-                }
-                .pointerInput(settings.inputMode) {
-                    if (settings.inputMode == InputMode.TRACKPAD_MOUSE) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            if (zoom != 1f) {
-                                viewModel.inputEngine.sendGestureZoom((zoom - 1f) * 3f)
-                            } else if (pan != Offset.Zero) {
-                                viewModel.inputEngine.sendGestureScroll(pan.x / 40f, pan.y / 40f)
-                            }
-                        }
-                    }
                 }
         ) {
             // Active area border + fading Canvas Overlay trails

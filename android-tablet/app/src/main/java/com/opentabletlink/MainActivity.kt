@@ -126,8 +126,13 @@ class MainActivity : ComponentActivity() {
 
     private fun dispatchUnbatchedSamples(ev: MotionEvent) {
         if (ev.pointerCount <= 0) return
-        val pointerIndex = ev.actionIndex.coerceIn(0, ev.pointerCount - 1)
+        val pointerIndex = if (ev.actionMasked == MotionEvent.ACTION_MOVE) {
+            0
+        } else {
+            ev.actionIndex.coerceIn(0, ev.pointerCount - 1)
+        }
         val toolType = ev.getToolType(pointerIndex)
+        val ptrCount = ev.pointerCount
 
         // Normalize Samsung S Pen vendor actions: 212 (0xd4) = PEN_UP, 213 (0xd5) = PEN_DOWN
         val normalizedAction = when (val raw = ev.actionMasked) {
@@ -143,6 +148,8 @@ class MainActivity : ComponentActivity() {
             val histCount = ev.historySize
             for (h in 0 until histCount) {
                 ev.getHistoricalPointerCoords(pointerIndex, h, reusableCoords)
+                val sx = if (ptrCount >= 2) ev.getHistoricalX(1, h) else Float.NaN
+                val sy = if (ptrCount >= 2) ev.getHistoricalY(1, h) else Float.NaN
                 viewModel.inputEngine.onRawPointerSample(
                     RawPointerSample(
                         screenX = reusableCoords.x,
@@ -153,7 +160,10 @@ class MainActivity : ComponentActivity() {
                         actionMasked = normalizedAction,
                         toolType = toolType,
                         buttonState = ev.buttonState,
-                        eventTimeMs = ev.getHistoricalEventTime(h)
+                        eventTimeMs = ev.getHistoricalEventTime(h),
+                        pointerCount = ptrCount,
+                        secondScreenX = sx,
+                        secondScreenY = sy
                     )
                 )
             }
@@ -161,6 +171,8 @@ class MainActivity : ComponentActivity() {
 
         // Emit latest sample
         ev.getPointerCoords(pointerIndex, reusableCoords)
+        val sx = if (ptrCount >= 2) ev.getX(1) else Float.NaN
+        val sy = if (ptrCount >= 2) ev.getY(1) else Float.NaN
         viewModel.inputEngine.onRawPointerSample(
             RawPointerSample(
                 screenX = reusableCoords.x,
@@ -171,7 +183,10 @@ class MainActivity : ComponentActivity() {
                 actionMasked = normalizedAction,
                 toolType = toolType,
                 buttonState = ev.buttonState,
-                eventTimeMs = ev.eventTime
+                eventTimeMs = ev.eventTime,
+                pointerCount = ptrCount,
+                secondScreenX = sx,
+                secondScreenY = sy
             )
         )
     }

@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -35,7 +37,10 @@ data class RawPointerSample(
     val actionMasked: Int,
     val toolType: Int,
     val buttonState: Int,
-    val eventTimeMs: Long
+    val eventTimeMs: Long,
+    val pointerCount: Int = 1,
+    val secondScreenX: Float = Float.NaN,
+    val secondScreenY: Float = Float.NaN
 )
 
 data class TrailPoint(
@@ -88,6 +93,42 @@ class TabletInputEngine(
         gestureBlockedByUi = false
     }
 
+    /** Release any active pen contact or held mouse button cleanly (e.g. when switching InputMode). */
+    fun releaseAllInputs() {
+        val nowUs = SystemClock.elapsedRealtimeNanos() / 1000L
+        simHoverEngaged = false
+        resetTrackpadState()
+        grpcClient.sendPen(
+            PenEvent.newBuilder()
+                .setInRange(false)
+                .setTipDown(false)
+                .setPressure(0f)
+                .setClientTimestampUs(nowUs)
+                .build()
+        )
+        grpcClient.sendMouse(
+            MouseEvent.newBuilder()
+                .setDx(0)
+                .setDy(0)
+                .setButtons(0)
+                .setClientTimestampUs(nowUs)
+                .build()
+        )
+    }
+
+    private fun resetTrackpadState() {
+        lastTrackpadX = Float.NaN
+        lastTrackpadY = Float.NaN
+        trackpadDownX = Float.NaN
+        trackpadDownY = Float.NaN
+        trackpadDownTimeMs = 0L
+        trackpadMoved = false
+        trackpadMaxPointers = 0
+        lastTwoFingerMidX = Float.NaN
+        lastTwoFingerMidY = Float.NaN
+        lastTwoFingerSpan = Float.NaN
+    }
+
     private fun isPointInsideExcludedUi(screenX: Float, screenY: Float): Boolean {
         for (r in excludedUiRects.values) {
             if (r.contains(screenX, screenY)) return true
@@ -104,6 +145,14 @@ class TabletInputEngine(
     private var lastSentUs = 0L
     private var lastTrackpadX = Float.NaN
     private var lastTrackpadY = Float.NaN
+    private var trackpadDownX = Float.NaN
+    private var trackpadDownY = Float.NaN
+    private var trackpadDownTimeMs = 0L
+    private var trackpadMoved = false
+    private var trackpadMaxPointers = 0
+    private var lastTwoFingerMidX = Float.NaN
+    private var lastTwoFingerMidY = Float.NaN
+    private var lastTwoFingerSpan = Float.NaN
     private var simHoverEngaged = false
     private var prevBarrelShortcutDown = false
 
@@ -355,27 +404,100 @@ class TabletInputEngine(
             MotionEvent.ACTION_DOWN -> {
                 lastTrackpadX = localX
                 lastTrackpadY = localY
+                trackpadDownX = localX
+                trackpadDownY = localY
+                trackpadDownTimeMs = sample.eventTimeMs
+                trackpadMoved = false
+                trackpadMaxPointers = 1
+                lastTwoFingerMidX = Float.NaN
+                lastTwoFingerMidY = Float.NaN
+                lastTwoFingerSpan = Float.NaN
             }
-            MotionEvent.ACTION_MOVE -> {
-                if (!lastTrackpadX.isNaN()) {
-                    val dx = ((localX - lastTrackpadX) * 1.4f).roundToInt()
-                    val dy = ((localY - lastTrackpadY) * 1.4f).roundToInt()
-                    if (dx != 0 || dy != 0) {
-                        grpcClient.sendMouse(
-                            MouseEvent.newBuilder()
-                                .setDx(dx)
-                                .setDy(dy)
-                                .setClientTimestampUs(nowUs)
-                                .build()
-                        )
-                    }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                trackpadMaxPointers = maxOf(trackpadMaxPointers, sample.pointerCount)
+                if (sample.pointerCount >= 2 && !sample.secondScreenX.isNaN()) {
+                    lastTwoFingerMidX = (sample.screenX + sample.secondScreenX) / 2f
+                    lastTwoFingerMidY = (sample.screenY + sample.secondScreenY) / 2f
+                    lastTwoFingerSpan = hypot(
+                        sample.secondScreenX - sample.screenX,
+                        sample.secondScreenY - sample.screenY
+                    )
                 }
-                lastTrackpadX = localX
-                lastTrackpadY = localY
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                // Reset single-finger anchor so lifting one finger never jumps the cursor
                 lastTrackpadX = Float.NaN
                 lastTrackpadY = Float.NaN
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (sample.pointerCount >= 2 && !sample.secondScreenX.isNaN()) {
+                    trackpadMaxPointers = maxOf(trackpadMaxPointers, sample.pointerCount)
+                    val midX = (sample.screenX + sample.secondScreenX) / 2f
+                    val midY = (sample.screenY + sample.secondScreenY) / 2f
+                    val span = hypot(
+                        sample.secondScreenX - sample.screenX,
+                        sample.secondScreenY - sample.screenY
+                    )
+                    if (!lastTwoFingerMidX.isNaN()) {
+                        val mdx = midX - lastTwoFingerMidX
+                        val mdy = midY - lastTwoFingerMidY
+                        val dSpan = span - lastTwoFingerSpan
+                        if (hypot(mdx, mdy) > 4f || abs(dSpan) > 4f) {
+                            trackpadMoved = true
+                        }
+                        if (abs(dSpan) > 10f && abs(dSpan) > hypot(mdx, mdy) * 0.8f) {
+                            sendGestureZoom(dSpan / 60f)
+                            lastTwoFingerSpan = span
+                        } else if (abs(mdx) > 1.5f || abs(mdy) > 1.5f) {
+                            sendGestureScroll(mdx / 36f, mdy / 36f)
+                        }
+                    }
+                    lastTwoFingerMidX = midX
+                    lastTwoFingerMidY = midY
+                    lastTwoFingerSpan = span
+                } else if (sample.pointerCount == 1 && trackpadMaxPointers <= 1) {
+                    if (!lastTrackpadX.isNaN()) {
+                        if (!trackpadMoved && !trackpadDownX.isNaN() &&
+                            hypot(localX - trackpadDownX, localY - trackpadDownY) > 14f
+                        ) {
+                            trackpadMoved = true
+                        }
+                        val dx = ((localX - lastTrackpadX) * 1.4f).roundToInt()
+                        val dy = ((localY - lastTrackpadY) * 1.4f).roundToInt()
+                        if (dx != 0 || dy != 0) {
+                            // Pure relative cursor move with buttons = 0 (never holds left click)
+                            grpcClient.sendMouse(
+                                MouseEvent.newBuilder()
+                                    .setDx(dx)
+                                    .setDy(dy)
+                                    .setButtons(0)
+                                    .setClientTimestampUs(nowUs)
+                                    .build()
+                            )
+                        }
+                    }
+                    lastTrackpadX = localX
+                    lastTrackpadY = localY
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                lastTwoFingerMidX = Float.NaN
+                lastTwoFingerMidY = Float.NaN
+                lastTwoFingerSpan = Float.NaN
+                lastTrackpadX = Float.NaN
+                lastTrackpadY = Float.NaN
+            }
+            MotionEvent.ACTION_UP -> {
+                val duration = sample.eventTimeMs - trackpadDownTimeMs
+                if (!trackpadMoved && duration in 0L..260L) {
+                    if (trackpadMaxPointers == 1) {
+                        sendMouseClick(right = false)
+                    } else if (trackpadMaxPointers == 2) {
+                        sendMouseClick(right = true)
+                    }
+                }
+                resetTrackpadState()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                resetTrackpadState()
             }
         }
     }

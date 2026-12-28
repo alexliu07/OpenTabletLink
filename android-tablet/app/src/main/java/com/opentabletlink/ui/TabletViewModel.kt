@@ -96,9 +96,13 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateSettings(transform: (TabletSettings) -> TabletSettings) {
+        val prevMode = _settings.value.inputMode
         val updated = transform(_settings.value)
         _settings.value = updated
         inputEngine.settings = updated
+        if (updated.inputMode != prevMode) {
+            inputEngine.releaseAllInputs()
+        }
         store.saveSettings(updated)
     }
 
