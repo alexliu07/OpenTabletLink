@@ -185,9 +185,9 @@ val DefaultArtShortcuts: List<ShortcutButton> = listOf(
     ShortcutButton("save", "Save", HidModifiers.CTRL, listOf(HidKeys.S)),
     ShortcutButton("copy", "Copy", HidModifiers.CTRL, listOf(HidKeys.C)),
     ShortcutButton("paste", "Paste", HidModifiers.CTRL, listOf(HidKeys.V)),
-    ShortcutButton("osu_z", "osu! Z", 0, listOf(HidKeys.Z), holdMode = true),
-    ShortcutButton("osu_x", "osu! X", 0, listOf(HidKeys.X), holdMode = true),
     ShortcutButton("retry", "Retry", 0, listOf(HidKeys.R)),
+    ShortcutButton("osu_x", "osu! X", 0, listOf(HidKeys.X), holdMode = true),
+    ShortcutButton("osu_z", "osu! Z", 0, listOf(HidKeys.Z), holdMode = true),
     ShortcutButton("esc", "Esc", 0, listOf(HidKeys.ESC))
 )
 
