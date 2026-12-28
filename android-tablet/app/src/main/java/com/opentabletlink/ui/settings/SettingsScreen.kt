@@ -253,7 +253,29 @@ fun SettingsScreen(viewModel: TabletViewModel) {
                 }
             }
 
-            // 5. Canvas Overlay & Ergonomics
+            // 5. Trackpad Scroll Direction
+            item {
+                SettingsCard(str.trackpadSection) {
+                    SwitchRow(
+                        title = str.invertHorizontalScrollTitle,
+                        subtitle = str.invertHorizontalScrollSubtitle,
+                        checked = s.trackpadInvertHorizontalScroll,
+                        onCheckedChange = { v ->
+                            viewModel.updateSettings { it.copy(trackpadInvertHorizontalScroll = v) }
+                        }
+                    )
+                    SwitchRow(
+                        title = str.invertVerticalScrollTitle,
+                        subtitle = str.invertVerticalScrollSubtitle,
+                        checked = s.trackpadInvertVerticalScroll,
+                        onCheckedChange = { v ->
+                            viewModel.updateSettings { it.copy(trackpadInvertVerticalScroll = v) }
+                        }
+                    )
+                }
+            }
+
+            // 6. Canvas Overlay & Ergonomics
             item {
                 SettingsCard(str.overlayErgonomicsSection) {
                     SwitchRow(

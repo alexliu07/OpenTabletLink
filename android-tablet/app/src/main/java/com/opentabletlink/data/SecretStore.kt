@@ -106,7 +106,9 @@ class SecretStore(context: Context) {
             }.getOrDefault(OrientationLockMode.LANDSCAPE),
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
             showStatsOverlay = prefs.getBoolean("show_stats", true),
-            showShortcutDeck = prefs.getBoolean("show_shortcuts", true)
+            showShortcutDeck = prefs.getBoolean("show_shortcuts", true),
+            trackpadInvertHorizontalScroll = prefs.getBoolean("trackpad_invert_h_scroll", false),
+            trackpadInvertVerticalScroll = prefs.getBoolean("trackpad_invert_v_scroll", false)
         )
     }
 
@@ -136,6 +138,8 @@ class SecretStore(context: Context) {
             .putBoolean("keep_screen_on", s.keepScreenOn)
             .putBoolean("show_stats", s.showStatsOverlay)
             .putBoolean("show_shortcuts", s.showShortcutDeck)
+            .putBoolean("trackpad_invert_h_scroll", s.trackpadInvertHorizontalScroll)
+            .putBoolean("trackpad_invert_v_scroll", s.trackpadInvertVerticalScroll)
             .apply()
     }
 }

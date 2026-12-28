@@ -116,17 +116,38 @@ class TabletInputEngine(
         )
     }
 
+    private enum class TwoFingerGestureMode {
+        UNDECIDED,
+        SCROLL_VERTICAL,
+        SCROLL_HORIZONTAL,
+        SCROLL_FREE,
+        ZOOM
+    }
+
+    private fun resetTwoFingerState() {
+        twoFingerMode = TwoFingerGestureMode.UNDECIDED
+        lastTwoFingerMidX = Float.NaN
+        lastTwoFingerMidY = Float.NaN
+        lastTwoFingerSpan = Float.NaN
+        twoFingerCumDx = 0f
+        twoFingerCumDy = 0f
+        twoFingerCumDSpan = 0f
+        scrollAccumX = 0f
+        scrollAccumY = 0f
+        zoomAccum = 0f
+    }
+
     private fun resetTrackpadState() {
         lastTrackpadX = Float.NaN
         lastTrackpadY = Float.NaN
+        trackpadCursorRemX = 0f
+        trackpadCursorRemY = 0f
         trackpadDownX = Float.NaN
         trackpadDownY = Float.NaN
         trackpadDownTimeMs = 0L
         trackpadMoved = false
         trackpadMaxPointers = 0
-        lastTwoFingerMidX = Float.NaN
-        lastTwoFingerMidY = Float.NaN
-        lastTwoFingerSpan = Float.NaN
+        resetTwoFingerState()
     }
 
     private fun isPointInsideExcludedUi(screenX: Float, screenY: Float): Boolean {
@@ -145,14 +166,23 @@ class TabletInputEngine(
     private var lastSentUs = 0L
     private var lastTrackpadX = Float.NaN
     private var lastTrackpadY = Float.NaN
+    private var trackpadCursorRemX = 0f
+    private var trackpadCursorRemY = 0f
     private var trackpadDownX = Float.NaN
     private var trackpadDownY = Float.NaN
     private var trackpadDownTimeMs = 0L
     private var trackpadMoved = false
     private var trackpadMaxPointers = 0
+    private var twoFingerMode = TwoFingerGestureMode.UNDECIDED
     private var lastTwoFingerMidX = Float.NaN
     private var lastTwoFingerMidY = Float.NaN
     private var lastTwoFingerSpan = Float.NaN
+    private var twoFingerCumDx = 0f
+    private var twoFingerCumDy = 0f
+    private var twoFingerCumDSpan = 0f
+    private var scrollAccumX = 0f
+    private var scrollAccumY = 0f
+    private var zoomAccum = 0f
     private var simHoverEngaged = false
     private var prevBarrelShortcutDown = false
 
@@ -230,7 +260,9 @@ class TabletInputEngine(
                 }
                 gestureBlockedByUi = false
             }
-            MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_MOVE,
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP -> {
                 if (gestureBlockedByUi) return
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -404,17 +436,18 @@ class TabletInputEngine(
             MotionEvent.ACTION_DOWN -> {
                 lastTrackpadX = localX
                 lastTrackpadY = localY
+                trackpadCursorRemX = 0f
+                trackpadCursorRemY = 0f
                 trackpadDownX = localX
                 trackpadDownY = localY
                 trackpadDownTimeMs = sample.eventTimeMs
                 trackpadMoved = false
                 trackpadMaxPointers = 1
-                lastTwoFingerMidX = Float.NaN
-                lastTwoFingerMidY = Float.NaN
-                lastTwoFingerSpan = Float.NaN
+                resetTwoFingerState()
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 trackpadMaxPointers = maxOf(trackpadMaxPointers, sample.pointerCount)
+                resetTwoFingerState()
                 if (sample.pointerCount >= 2 && !sample.secondScreenX.isNaN()) {
                     lastTwoFingerMidX = (sample.screenX + sample.secondScreenX) / 2f
                     lastTwoFingerMidY = (sample.screenY + sample.secondScreenY) / 2f
@@ -426,6 +459,8 @@ class TabletInputEngine(
                 // Reset single-finger anchor so lifting one finger never jumps the cursor
                 lastTrackpadX = Float.NaN
                 lastTrackpadY = Float.NaN
+                trackpadCursorRemX = 0f
+                trackpadCursorRemY = 0f
             }
             MotionEvent.ACTION_MOVE -> {
                 if (sample.pointerCount >= 2 && !sample.secondScreenX.isNaN()) {
@@ -436,23 +471,91 @@ class TabletInputEngine(
                         sample.secondScreenX - sample.screenX,
                         sample.secondScreenY - sample.screenY
                     )
-                    if (!lastTwoFingerMidX.isNaN()) {
-                        val mdx = midX - lastTwoFingerMidX
-                        val mdy = midY - lastTwoFingerMidY
-                        val dSpan = span - lastTwoFingerSpan
-                        if (hypot(mdx, mdy) > 4f || abs(dSpan) > 4f) {
-                            trackpadMoved = true
-                        }
-                        if (abs(dSpan) > 10f && abs(dSpan) > hypot(mdx, mdy) * 0.8f) {
-                            sendGestureZoom(dSpan / 60f)
-                            lastTwoFingerSpan = span
-                        } else if (abs(mdx) > 1.5f || abs(mdy) > 1.5f) {
-                            sendGestureScroll(mdx / 36f, mdy / 36f)
-                        }
+                    if (lastTwoFingerMidX.isNaN()) {
+                        lastTwoFingerMidX = midX
+                        lastTwoFingerMidY = midY
+                        lastTwoFingerSpan = span
+                        return
                     }
+
+                    val mdx = midX - lastTwoFingerMidX
+                    val mdy = midY - lastTwoFingerMidY
+                    val dSpan = span - lastTwoFingerSpan
                     lastTwoFingerMidX = midX
                     lastTwoFingerMidY = midY
                     lastTwoFingerSpan = span
+
+                    twoFingerCumDx += mdx
+                    twoFingerCumDy += mdy
+                    twoFingerCumDSpan += dSpan
+
+                    val totalMove = hypot(twoFingerCumDx, twoFingerCumDy)
+                    if (totalMove > 8f || abs(twoFingerCumDSpan) > 10f) {
+                        trackpadMoved = true
+                    }
+
+                    // Decide gesture mode once finger movement exceeds deadzone;
+                    // lock vertical/horizontal axis to prevent diagonal drift on straight swipes.
+                    if (twoFingerMode == TwoFingerGestureMode.UNDECIDED) {
+                        if (abs(twoFingerCumDSpan) >= 28f && abs(twoFingerCumDSpan) > totalMove * 1.25f) {
+                            twoFingerMode = TwoFingerGestureMode.ZOOM
+                            zoomAccum = twoFingerCumDSpan
+                        } else if (totalMove >= 18f) {
+                            val ax = abs(twoFingerCumDx)
+                            val ay = abs(twoFingerCumDy)
+                            twoFingerMode = when {
+                                ay >= ax * 1.35f -> TwoFingerGestureMode.SCROLL_VERTICAL
+                                ax >= ay * 1.35f -> TwoFingerGestureMode.SCROLL_HORIZONTAL
+                                else -> TwoFingerGestureMode.SCROLL_FREE
+                            }
+                            when (twoFingerMode) {
+                                TwoFingerGestureMode.SCROLL_VERTICAL -> {
+                                    scrollAccumX = 0f
+                                    scrollAccumY = twoFingerCumDy
+                                }
+                                TwoFingerGestureMode.SCROLL_HORIZONTAL -> {
+                                    scrollAccumX = twoFingerCumDx
+                                    scrollAccumY = 0f
+                                }
+                                else -> {
+                                    scrollAccumX = twoFingerCumDx
+                                    scrollAccumY = twoFingerCumDy
+                                }
+                            }
+                        }
+                    } else {
+                        when (twoFingerMode) {
+                            TwoFingerGestureMode.ZOOM -> zoomAccum += dSpan
+                            TwoFingerGestureMode.SCROLL_VERTICAL -> scrollAccumY += mdy
+                            TwoFingerGestureMode.SCROLL_HORIZONTAL -> scrollAccumX += mdx
+                            TwoFingerGestureMode.SCROLL_FREE -> {
+                                scrollAccumX += mdx
+                                scrollAccumY += mdy
+                            }
+                            TwoFingerGestureMode.UNDECIDED -> Unit
+                        }
+                    }
+
+                    if (twoFingerMode == TwoFingerGestureMode.ZOOM) {
+                        if (abs(zoomAccum) >= 12f) {
+                            sendGestureZoom(zoomAccum / 60f)
+                            zoomAccum = 0f
+                        }
+                    } else if (twoFingerMode != TwoFingerGestureMode.UNDECIDED) {
+                        // Win32 sign convention:
+                        //   MOUSEEVENTF_WHEEL (+): scrolls UP (content follows finger DOWN -> natural = +1)
+                        //   MOUSEEVENTF_HWHEEL (+): scrolls RIGHT (content moves LEFT -> natural = -1)
+                        val vSign = if (settings.trackpadInvertVerticalScroll) -1f else 1f
+                        val hSign = if (settings.trackpadInvertHorizontalScroll) 1f else -1f
+
+                        val emitX = if (abs(scrollAccumX) >= 3f) scrollAccumX else 0f
+                        val emitY = if (abs(scrollAccumY) >= 3f) scrollAccumY else 0f
+                        if (emitX != 0f || emitY != 0f) {
+                            sendGestureScroll((emitX / 36f) * hSign, (emitY / 36f) * vSign)
+                            if (emitX != 0f) scrollAccumX = 0f
+                            if (emitY != 0f) scrollAccumY = 0f
+                        }
+                    }
                 } else if (sample.pointerCount == 1 && trackpadMaxPointers <= 1) {
                     if (!lastTrackpadX.isNaN()) {
                         if (!trackpadMoved && !trackpadDownX.isNaN() &&
@@ -460,8 +563,12 @@ class TabletInputEngine(
                         ) {
                             trackpadMoved = true
                         }
-                        val dx = ((localX - lastTrackpadX) * 1.4f).roundToInt()
-                        val dy = ((localY - lastTrackpadY) * 1.4f).roundToInt()
+                        trackpadCursorRemX += (localX - lastTrackpadX) * 1.4f
+                        trackpadCursorRemY += (localY - lastTrackpadY) * 1.4f
+                        val dx = trackpadCursorRemX.roundToInt()
+                        val dy = trackpadCursorRemY.roundToInt()
+                        trackpadCursorRemX -= dx
+                        trackpadCursorRemY -= dy
                         if (dx != 0 || dy != 0) {
                             // Pure relative cursor move with buttons = 0 (never holds left click)
                             grpcClient.sendMouse(
@@ -479,11 +586,11 @@ class TabletInputEngine(
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
-                lastTwoFingerMidX = Float.NaN
-                lastTwoFingerMidY = Float.NaN
-                lastTwoFingerSpan = Float.NaN
+                resetTwoFingerState()
                 lastTrackpadX = Float.NaN
                 lastTrackpadY = Float.NaN
+                trackpadCursorRemX = 0f
+                trackpadCursorRemY = 0f
             }
             MotionEvent.ACTION_UP -> {
                 val duration = sample.eventTimeMs - trackpadDownTimeMs

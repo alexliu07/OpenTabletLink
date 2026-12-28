@@ -216,5 +216,8 @@ data class TabletSettings(
     val orientationLock: OrientationLockMode = OrientationLockMode.LANDSCAPE,
     val keepScreenOn: Boolean = true,
     val showStatsOverlay: Boolean = true,
-    val showShortcutDeck: Boolean = true
+    val showShortcutDeck: Boolean = true,
+    // Trackpad gesture direction
+    val trackpadInvertHorizontalScroll: Boolean = false,
+    val trackpadInvertVerticalScroll: Boolean = false
 )

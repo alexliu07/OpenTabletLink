@@ -136,12 +136,6 @@ class MainActivity : ComponentActivity() {
 
     private fun dispatchUnbatchedSamples(ev: MotionEvent) {
         if (ev.pointerCount <= 0) return
-        val pointerIndex = if (ev.actionMasked == MotionEvent.ACTION_MOVE) {
-            0
-        } else {
-            ev.actionIndex.coerceIn(0, ev.pointerCount - 1)
-        }
-        val toolType = ev.getToolType(pointerIndex)
         val ptrCount = ev.pointerCount
 
         // Normalize Samsung S Pen vendor actions: 212 (0xd4) = PEN_UP, 213 (0xd5) = PEN_DOWN
@@ -150,6 +144,18 @@ class MainActivity : ComponentActivity() {
             213 -> MotionEvent.ACTION_DOWN
             else -> raw
         }
+
+        // Always read pointer 0 as primary & pointer 1 as secondary for multi-touch events
+        // so ACTION_POINTER_DOWN / MOVE / POINTER_UP share consistent pointer coordinates.
+        val pointerIndex = if (normalizedAction == MotionEvent.ACTION_MOVE ||
+            normalizedAction == MotionEvent.ACTION_POINTER_DOWN ||
+            normalizedAction == MotionEvent.ACTION_POINTER_UP
+        ) {
+            0
+        } else {
+            ev.actionIndex.coerceIn(0, ptrCount - 1)
+        }
+        val toolType = ev.getToolType(pointerIndex)
 
         // Unbatch all historical coordinates on ACTION_MOVE / ACTION_HOVER_MOVE for true 240 Hz input
         if ((normalizedAction == MotionEvent.ACTION_MOVE || normalizedAction == MotionEvent.ACTION_HOVER_MOVE) &&
