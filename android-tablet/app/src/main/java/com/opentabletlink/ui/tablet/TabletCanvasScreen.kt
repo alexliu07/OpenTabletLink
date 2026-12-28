@@ -192,6 +192,7 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(14.dp)
@@ -222,6 +223,7 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f),
+                    contentColor = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(14.dp)
@@ -313,6 +315,7 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                     tonalElevation = 8.dp,
                     shadowElevation = 6.dp,
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 16.dp)
@@ -362,18 +365,38 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                         Spacer(Modifier.width(6.dp))
 
                         IconButton(onClick = { viewModel.inputEngine.clearTrails() }) {
-                            Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Clear Trails")
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Backspace,
+                                contentDescription = "Clear Trails",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         IconButton(onClick = {
                             viewModel.updateSettings { it.copy(showShortcutDeck = !it.showShortcutDeck) }
                         }) {
-                            Icon(Icons.Rounded.Keyboard, contentDescription = "Toggle Shortcuts")
+                            Icon(
+                                Icons.Rounded.Keyboard,
+                                contentDescription = "Toggle Shortcuts",
+                                tint = if (settings.showShortcutDeck) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
                         }
                         IconButton(onClick = { viewModel.setFocusMode(true) }) {
-                            Icon(Icons.Rounded.Fullscreen, contentDescription = "Focus Mode")
+                            Icon(
+                                Icons.Rounded.Fullscreen,
+                                contentDescription = "Focus Mode",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         IconButton(onClick = { viewModel.navigateTo(AppScreen.SETTINGS) }) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                            Icon(
+                                Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         IconButton(onClick = { viewModel.disconnect() }) {
                             Icon(
