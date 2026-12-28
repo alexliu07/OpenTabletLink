@@ -89,7 +89,26 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
         onDispose {
             viewModel.inputEngine.activeSurfaceActive = false
             viewModel.inputEngine.clutchHeld = false
+            viewModel.inputEngine.clearExcludedUiRects()
         }
+    }
+
+    DisposableEffect(focusMode) {
+        if (focusMode) {
+            viewModel.inputEngine.removeExcludedUiRect("toolbar")
+            viewModel.inputEngine.removeExcludedUiRect("area_badge")
+            viewModel.inputEngine.removeExcludedUiRect("stats_pill")
+        } else {
+            viewModel.inputEngine.removeExcludedUiRect("focus_exit")
+        }
+        onDispose {}
+    }
+
+    DisposableEffect(settings.inputMode, settings.passiveClutchVisible) {
+        if (settings.inputMode != InputMode.PASSIVE_STYLUS || !settings.passiveClutchVisible) {
+            viewModel.inputEngine.removeExcludedUiRect("clutch")
+        }
+        onDispose {}
     }
 
     Row(
@@ -188,6 +207,13 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(14.dp)
+                        .onGloballyPositioned { c ->
+                            val b = c.boundsInWindow()
+                            viewModel.inputEngine.setExcludedUiRect(
+                                "area_badge",
+                                RectF(b.left, b.top, b.right, b.bottom)
+                            )
+                        }
                 ) {
                     val modeText = str.inputModeLabel(settings.inputMode)
                     val areaLabel = if (settings.fixedAreaEnabled) {
@@ -211,6 +237,13 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(14.dp)
+                        .onGloballyPositioned { c ->
+                            val b = c.boundsInWindow()
+                            viewModel.inputEngine.setExcludedUiRect(
+                                "stats_pill",
+                                RectF(b.left, b.top, b.right, b.bottom)
+                            )
+                        }
                 ) {
                     val hz = localStats.measuredHz.roundToInt()
                     val p50 = linkQuality?.ageP50Ms ?: localStats.p50IntervalMs.toDouble()
@@ -244,6 +277,13 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                     modifier = Modifier
                         .offset { IntOffset(clutchX.roundToInt(), clutchY.roundToInt()) }
                         .size(74.dp)
+                        .onGloballyPositioned { c ->
+                            val b = c.boundsInWindow()
+                            viewModel.inputEngine.setExcludedUiRect(
+                                "clutch",
+                                RectF(b.left - 8f, b.top - 8f, b.right + 8f, b.bottom + 8f)
+                            )
+                        }
                         .pointerInput(Unit) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
@@ -269,6 +309,13 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp)
+                        .onGloballyPositioned { c ->
+                            val b = c.boundsInWindow()
+                            viewModel.inputEngine.setExcludedUiRect(
+                                "focus_exit",
+                                RectF(b.left - 12f, b.top - 12f, b.right + 12f, b.bottom + 12f)
+                            )
+                        }
                 ) {
                     Icon(Icons.Rounded.FullscreenExit, contentDescription = "Exit Focus Mode")
                 }
@@ -281,6 +328,13 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 16.dp)
+                        .onGloballyPositioned { c ->
+                            val b = c.boundsInWindow()
+                            viewModel.inputEngine.setExcludedUiRect(
+                                "toolbar",
+                                RectF(b.left - 12f, b.top - 12f, b.right + 12f, b.bottom + 12f)
+                            )
+                        }
                         .border(
                             1.dp,
                             MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),

@@ -20,6 +20,7 @@ import com.opentabletlink.proto.TouchGestureKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -68,6 +69,31 @@ class TabletInputEngine(
     @Volatile var activeSurfaceActive: Boolean = false
     @Volatile var clutchHeld: Boolean = false
     @Volatile var targetMonitorAspect: Float = 16f / 9f
+
+    /** Window-coordinate rects of floating UI controls (bottom toolbar, clutch, exit button, pills)
+     *  so tapping them never leaks spurious clicks to the Windows taskbar or desktop. */
+    private val excludedUiRects = ConcurrentHashMap<String, RectF>()
+    private var gestureBlockedByUi = false
+
+    fun setExcludedUiRect(key: String, rect: RectF) {
+        excludedUiRects[key] = rect
+    }
+
+    fun removeExcludedUiRect(key: String) {
+        excludedUiRects.remove(key)
+    }
+
+    fun clearExcludedUiRects() {
+        excludedUiRects.clear()
+        gestureBlockedByUi = false
+    }
+
+    private fun isPointInsideExcludedUi(screenX: Float, screenY: Float): Boolean {
+        for (r in excludedUiRects.values) {
+            if (r.contains(screenX, screenY)) return true
+        }
+        return false
+    }
 
     private val _stats = MutableStateFlow(LocalInputStats())
     val stats: StateFlow<LocalInputStats> = _stats.asStateFlow()
@@ -145,6 +171,29 @@ class TabletInputEngine(
         if (!activeSurfaceActive) return
         val bounds = surfaceBoundsInWindow
         if (bounds.width() <= 1f || bounds.height() <= 1f) return
+
+        // Block touches & hovers originating on floating UI overlays (bottom toolbar, clutch, etc.)
+        when (sample.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (isPointInsideExcludedUi(sample.screenX, sample.screenY)) {
+                    gestureBlockedByUi = true
+                    return
+                }
+                gestureBlockedByUi = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (gestureBlockedByUi) return
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (gestureBlockedByUi) {
+                    gestureBlockedByUi = false
+                    return
+                }
+            }
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                if (isPointInsideExcludedUi(sample.screenX, sample.screenY)) return
+            }
+        }
 
         val localX = sample.screenX - bounds.left
         val localY = sample.screenY - bounds.top
