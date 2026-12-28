@@ -128,7 +128,10 @@ impl InputInjector {
         let adjusted_pressure = apply_pressure_sensitivity(ev.pressure, g.pressure_sensitivity);
 
         if g.active_backend == "synthetic" && g.synthetic.is_available() {
-            let ok = g.synthetic.inject_pen(
+            // SyntheticPenClient handles state-machine resync & HSYNTHETICPOINTERDEVICE recreation
+            // internally. Never silently switch the session permanently to vmulti on transient
+            // failures (e.g. UIPI / lock screen / fullscreen transition).
+            let _ = g.synthetic.inject_pen(
                 px,
                 py,
                 adjusted_pressure,
@@ -140,23 +143,8 @@ impl InputInjector {
                 ev.barrel_button,
                 ev.eraser,
             );
-            if !ok && g.vmulti.is_available() {
-                tracing::warn!("SyntheticPen failed; falling back to vmulti for this session");
-                g.active_backend = "vmulti".into();
-                g.vmulti.inject_pen(
-                    nx,
-                    ny,
-                    adjusted_pressure,
-                    ev.tilt_x,
-                    ev.tilt_y,
-                    ev.in_range,
-                    ev.tip_down,
-                    ev.barrel_button,
-                    ev.eraser,
-                );
-            }
-        } else if g.vmulti.is_available() {
-            g.vmulti.inject_pen(
+        } else if g.active_backend == "vmulti" && g.vmulti.is_available() {
+            let ok = g.vmulti.inject_pen(
                 nx,
                 ny,
                 adjusted_pressure,
@@ -167,11 +155,19 @@ impl InputInjector {
                 ev.barrel_button,
                 ev.eraser,
             );
+            if !ok {
+                g.vmulti.reconnect();
+            }
         } else {
             // Ultimate fallback if neither pen API nor vmulti is present: absolute mouse via SendInput
             let buttons = (if ev.tip_down { 1 } else { 0 }) | (if ev.barrel_button { 2 } else { 0 });
             g.send_input.inject_absolute_mouse(px, py, buttons);
         }
+    }
+
+    pub fn on_pen_stream_started(&self) {
+        let mut g = self.inner.lock();
+        g.synthetic.reset_on_new_session();
     }
 
     pub fn release_pen(&self) {

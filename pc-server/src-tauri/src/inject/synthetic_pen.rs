@@ -9,8 +9,9 @@
 mod imp {
     use crate::monitor::virtual_desktop_bounds;
     use std::ffi::c_void;
+    use std::time::{Duration, Instant};
     use windows::core::PCSTR;
-    use windows::Win32::Foundation::{BOOL, POINT, RECT};
+    use windows::Win32::Foundation::{GetLastError, BOOL, POINT, RECT};
     use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
     use windows::Win32::UI::Controls::{
         POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0,
@@ -58,6 +59,8 @@ mod imp {
     ) -> HSYNTHETICPOINTERDEVICE;
 
     const SDCO_PHYSICAL_SIZE: u32 = 0x1;
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    const RECREATE_COOLDOWN: Duration = Duration::from_millis(500);
 
     pub struct SyntheticPenClient {
         pen_device: HSYNTHETICPOINTERDEVICE,
@@ -73,6 +76,9 @@ mod imp {
         was_in_contact: bool,
         last_px: f64,
         last_py: f64,
+        consecutive_failures: u32,
+        needs_resync: bool,
+        last_recreate_at: Option<Instant>,
     }
 
     unsafe impl Send for SyntheticPenClient {}
@@ -93,6 +99,9 @@ mod imp {
                 was_in_contact: false,
                 last_px: 0.0,
                 last_py: 0.0,
+                consecutive_failures: 0,
+                needs_resync: false,
+                last_recreate_at: None,
             };
             client.load_apis();
             client.create_devices();
@@ -115,6 +124,24 @@ mod imp {
                 }
                 if let Some(p) = GetProcAddress(hmod, PCSTR(b"DestroySyntheticPointerDevice\0".as_ptr())) {
                     self.fn_destroy = Some(std::mem::transmute(p));
+                }
+            }
+        }
+
+        fn destroy_devices(&mut self) {
+            unsafe {
+                if let Some(destroy) = self.fn_destroy {
+                    if !self.pen_device.is_null() {
+                        destroy(self.pen_device);
+                        self.pen_device = std::ptr::null_mut();
+                    }
+                    if !self.touch_presence.is_null() {
+                        destroy(self.touch_presence);
+                        self.touch_presence = std::ptr::null_mut();
+                    }
+                } else {
+                    self.pen_device = std::ptr::null_mut();
+                    self.touch_presence = std::ptr::null_mut();
                 }
             }
         }
@@ -171,8 +198,19 @@ mod imp {
             }
         }
 
+        fn recreate_devices(&mut self, reason: &str) {
+            tracing::info!(reason, "SyntheticPenClient: recreating synthetic pointer device");
+            self.last_recreate_at = Some(Instant::now());
+            self.destroy_devices();
+            self.was_in_range = false;
+            self.was_in_contact = false;
+            self.consecutive_failures = 0;
+            self.needs_resync = false;
+            self.create_devices();
+        }
+
         pub fn is_available(&self) -> bool {
-            !self.pen_device.is_null() && self.fn_inject.is_some()
+            self.fn_inject.is_some() && (self.fn_create.is_some() || self.fn_create2.is_some())
         }
 
         pub fn is_subpixel(&self) -> bool {
@@ -181,23 +219,23 @@ mod imp {
 
         pub fn on_desktop_changed(&mut self) {
             let desktop = virtual_desktop_bounds();
-            if desktop.width == self.desktop_w && desktop.height == self.desktop_h {
+            if desktop.width == self.desktop_w && desktop.height == self.desktop_h && !self.pen_device.is_null() {
                 return;
             }
             self.release_pen();
-            unsafe {
-                if let Some(destroy) = self.fn_destroy {
-                    if !self.pen_device.is_null() {
-                        destroy(self.pen_device);
-                        self.pen_device = std::ptr::null_mut();
-                    }
-                }
+            self.recreate_devices("desktop bounds changed");
+        }
+
+        pub fn reset_on_new_session(&mut self) {
+            if self.pen_device.is_null() || self.consecutive_failures > 0 || self.needs_resync {
+                self.recreate_devices("new pen session recovery");
+            } else {
+                self.release_pen();
             }
-            self.create_devices();
         }
 
         #[allow(clippy::too_many_arguments)]
-        pub fn inject_pen(
+        fn try_inject_once(
             &mut self,
             px: f64,
             py: f64,
@@ -209,16 +247,13 @@ mod imp {
             tip_down: bool,
             barrel: bool,
             eraser: bool,
-        ) -> bool {
+        ) -> (bool, u32) {
             let Some(inject) = self.fn_inject else {
-                return false;
+                return (false, 0);
             };
             if self.pen_device.is_null() {
-                return false;
+                return (false, 6); // ERROR_INVALID_HANDLE
             }
-
-            self.last_px = px;
-            self.last_py = py;
 
             let contact = in_range && tip_down;
             let flags = if !in_range {
@@ -289,10 +324,124 @@ mod imp {
             }
 
             let ok = unsafe { inject(self.pen_device, &pti as *const _, 1).as_bool() };
-            self.was_in_range = in_range;
-            self.was_in_contact = contact;
+            let err = if ok { 0 } else { unsafe { GetLastError().0 } };
             let _ = RECT::default();
-            ok
+            (ok, err)
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        pub fn inject_pen(
+            &mut self,
+            px: f64,
+            py: f64,
+            pressure: f32,
+            tilt_x: f32,
+            tilt_y: f32,
+            twist: f32,
+            in_range: bool,
+            tip_down: bool,
+            barrel: bool,
+            eraser: bool,
+        ) -> bool {
+            if !self.is_available() {
+                return false;
+            }
+
+            self.last_px = px;
+            self.last_py = py;
+
+            // Skip redundant out-of-range events: sending bare POINTER_FLAG_UPDATE while already
+            // out-of-range causes Windows to reject with ERROR_INVALID_PARAMETER (87).
+            if !in_range && !self.was_in_range && !self.was_in_contact {
+                return true;
+            }
+
+            let cooldown_elapsed = self
+                .last_recreate_at
+                .map(|t| t.elapsed() >= RECREATE_COOLDOWN)
+                .unwrap_or(true);
+
+            // Detect display/resolution transitions (e.g. fullscreen game exit or monitor hotplug)
+            let desktop = virtual_desktop_bounds();
+            if (desktop.width != self.desktop_w || desktop.height != self.desktop_h) && cooldown_elapsed {
+                self.recreate_devices("virtual desktop size changed");
+            } else if self.pen_device.is_null() && cooldown_elapsed {
+                self.recreate_devices("missing pen device handle");
+            } else if self.needs_resync && cooldown_elapsed {
+                self.recreate_devices("resync after transient injection error");
+            }
+
+            if !in_range && !self.was_in_range && !self.was_in_contact {
+                return true;
+            }
+
+            let contact = in_range && tip_down;
+            let (ok, err) = self.try_inject_once(
+                px, py, pressure, tilt_x, tilt_y, twist, in_range, tip_down, barrel, eraser,
+            );
+            if ok {
+                self.was_in_range = in_range;
+                self.was_in_contact = contact;
+                self.consecutive_failures = 0;
+                self.needs_resync = false;
+                return true;
+            }
+
+            // Do NOT update was_in_range / was_in_contact on failure; doing so desynchronizes our
+            // state machine from win32k and causes subsequent DOWN/UPDATE calls to fail forever.
+            self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+            if self.consecutive_failures == 1 || self.consecutive_failures % 50 == 0 {
+                tracing::warn!(
+                    err,
+                    consecutive = self.consecutive_failures,
+                    was_in_range = self.was_in_range,
+                    was_in_contact = self.was_in_contact,
+                    in_range,
+                    tip_down,
+                    "SyntheticPenClient: InjectSyntheticPointerInput failed"
+                );
+            }
+
+            if err == ERROR_ACCESS_DENIED {
+                // UIPI (elevated window focused) or secure desktop (UAC / lock screen).
+                // Avoid recreating every frame while blocked, but resync once focus returns if
+                // we had an active hover/contact that may have been left stuck.
+                if self.was_in_range || self.was_in_contact {
+                    self.needs_resync = true;
+                }
+                return false;
+            }
+
+            // Self-heal on state desync (ERROR_INVALID_PARAMETER = 87) or invalidated handle
+            // after sleep / lock / fullscreen switch by recreating the synthetic pointer device
+            // and retrying the sample once.
+            let can_recreate = self
+                .last_recreate_at
+                .map(|t| t.elapsed() >= RECREATE_COOLDOWN)
+                .unwrap_or(true);
+            if can_recreate {
+                self.recreate_devices(&format!("inject error {err}"));
+                if !in_range && !self.was_in_range && !self.was_in_contact {
+                    return true;
+                }
+                let (retry_ok, retry_err) = self.try_inject_once(
+                    px, py, pressure, tilt_x, tilt_y, twist, in_range, tip_down, barrel, eraser,
+                );
+                if retry_ok {
+                    self.was_in_range = in_range;
+                    self.was_in_contact = contact;
+                    self.consecutive_failures = 0;
+                    self.needs_resync = false;
+                    return true;
+                } else {
+                    tracing::warn!(
+                        retry_err,
+                        "SyntheticPenClient: retry after recreate failed"
+                    );
+                }
+            }
+
+            false
         }
 
         pub fn release_pen(&mut self) {
@@ -316,16 +465,7 @@ mod imp {
     impl Drop for SyntheticPenClient {
         fn drop(&mut self) {
             self.release_pen();
-            unsafe {
-                if let Some(destroy) = self.fn_destroy {
-                    if !self.pen_device.is_null() {
-                        destroy(self.pen_device);
-                    }
-                    if !self.touch_presence.is_null() {
-                        destroy(self.touch_presence);
-                    }
-                }
-            }
+            self.destroy_devices();
         }
     }
 }
@@ -338,6 +478,7 @@ mod imp {
         pub fn is_available(&self) -> bool { false }
         pub fn is_subpixel(&self) -> bool { false }
         pub fn on_desktop_changed(&mut self) {}
+        pub fn reset_on_new_session(&mut self) {}
         #[allow(clippy::too_many_arguments)]
         pub fn inject_pen(&mut self, _: f64, _: f64, _: f32, _: f32, _: f32, _: f32, _: bool, _: bool, _: bool, _: bool) -> bool { false }
         pub fn release_pen(&mut self) {}

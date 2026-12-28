@@ -205,6 +205,7 @@ impl TabletLinkService for TabletLinkServiceImpl {
     ) -> Result<Response<StreamAck>, Status> {
         let client_id = self.verify_auth(request.metadata())?;
         tracing::info!(client_id = %client_id, "grpc: stream open (pen)");
+        self.state.injector.on_pen_stream_started();
         let mut stream = request.into_inner();
         let mut count = 0u64;
 
