@@ -52,6 +52,25 @@ export interface ShortcutKeySpec {
   hold_mode: boolean;
 }
 
+export type StylusButtonSlot =
+  | "primary_button"
+  | "secondary_button"
+  | "tail_eraser"
+  | "aux_button_1"
+  | "aux_button_2";
+
+export type StylusButtonAction =
+  | { kind: "barrel_button" }
+  | { kind: "eraser_hold" }
+  | {
+      kind: "shortcut";
+      modifiers: number;
+      hid_key_codes: number[];
+      hold_mode: boolean;
+    }
+  | { kind: "mouse_button"; button: number }
+  | { kind: "disabled" };
+
 export interface AppShortcutProfile {
   id: string;
   name: string;
@@ -60,6 +79,7 @@ export interface AppShortcutProfile {
   enabled: boolean;
   is_template: boolean;
   shortcuts: ShortcutKeySpec[];
+  stylus_buttons: Record<string, StylusButtonAction>;
 }
 
 export interface ServerStatusDto {
@@ -86,6 +106,7 @@ export interface ServerStatusDto {
   active_profile_name: string | null;
   recent_apps: ForegroundAppInfo[];
   app_profiles: AppShortcutProfile[];
+  global_stylus_buttons: Record<string, StylusButtonAction>;
 }
 
 export interface PairingPayloadDto {

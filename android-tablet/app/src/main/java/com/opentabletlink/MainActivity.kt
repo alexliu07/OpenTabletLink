@@ -2,6 +2,8 @@ package com.opentabletlink
 
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -105,6 +107,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Intercepts hardware / Bluetooth stylus key events (Android 14+ KEYCODE_STYLUS_BUTTON_*
+     * and OEM stylus-sourced function keys) and forwards them as raw button slots to PC Server.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (viewModel.inputEngine.activeSurfaceActive &&
+            (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)
+        ) {
+            val isStylusSource = (event.source and InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS ||
+                (event.source and InputDevice.SOURCE_BLUETOOTH_STYLUS) == InputDevice.SOURCE_BLUETOOTH_STYLUS
+            val slotBit = when (event.keyCode) {
+                308 -> 1 shl 0 // KEYCODE_STYLUS_BUTTON_PRIMARY
+                309 -> 1 shl 1 // KEYCODE_STYLUS_BUTTON_SECONDARY
+                310 -> 1 shl 3 // KEYCODE_STYLUS_BUTTON_TERTIARY -> Aux Slot 1
+                311 -> 1 shl 4 // KEYCODE_STYLUS_BUTTON_TAIL -> Aux Slot 2
+                KeyEvent.KEYCODE_PAGE_UP -> if (isStylusSource) (1 shl 3) else 0
+                KeyEvent.KEYCODE_PAGE_DOWN -> if (isStylusSource) (1 shl 4) else 0
+                else -> 0
+            }
+            if (slotBit != 0) {
+                if (event.repeatCount == 0) {
+                    viewModel.inputEngine.onStylusHardwareKey(
+                        slotBit = slotBit,
+                        pressed = event.action == KeyEvent.ACTION_DOWN
+                    )
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     /**

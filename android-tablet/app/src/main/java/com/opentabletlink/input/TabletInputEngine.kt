@@ -4,7 +4,6 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.MotionEvent
-import com.opentabletlink.data.BarrelButtonMode
 import com.opentabletlink.data.HidKeys
 import com.opentabletlink.data.HidModifiers
 import com.opentabletlink.data.InputMode
@@ -97,12 +96,17 @@ class TabletInputEngine(
     fun releaseAllInputs() {
         val nowUs = SystemClock.elapsedRealtimeNanos() / 1000L
         simHoverEngaged = false
+        auxStylusKeyMask = 0
+        lastPenInRange = false
+        lastPenTipDown = false
         resetTrackpadState()
         grpcClient.sendPen(
             PenEvent.newBuilder()
                 .setInRange(false)
                 .setTipDown(false)
                 .setPressure(0f)
+                .setButtonMask(0)
+                .setHasButtonMask(true)
                 .setClientTimestampUs(nowUs)
                 .build()
         )
@@ -111,6 +115,29 @@ class TabletInputEngine(
                 .setDx(0)
                 .setDy(0)
                 .setButtons(0)
+                .setClientTimestampUs(nowUs)
+                .build()
+        )
+    }
+
+    /** Forward Bluetooth / hardware stylus button key events (slots 0..4) to PC Server. */
+    fun onStylusHardwareKey(slotBit: Int, pressed: Boolean) {
+        if (!activeSurfaceActive) return
+        val next = if (pressed) (auxStylusKeyMask or slotBit) else (auxStylusKeyMask and slotBit.inv())
+        if (next == auxStylusKeyMask) return
+        auxStylusKeyMask = next
+        val nowUs = SystemClock.elapsedRealtimeNanos() / 1000L
+        grpcClient.sendPen(
+            PenEvent.newBuilder()
+                .setX(lastPenNx)
+                .setY(lastPenNy)
+                .setPressure(0f)
+                .setInRange(lastPenInRange)
+                .setTipDown(lastPenTipDown)
+                .setBarrelButton((next and (1 shl 0)) != 0)
+                .setEraser((next and (1 shl 2)) != 0)
+                .setButtonMask(next)
+                .setHasButtonMask(true)
                 .setClientTimestampUs(nowUs)
                 .build()
         )
@@ -184,7 +211,11 @@ class TabletInputEngine(
     private var scrollAccumY = 0f
     private var zoomAccum = 0f
     private var simHoverEngaged = false
-    private var prevBarrelShortcutDown = false
+    @Volatile private var auxStylusKeyMask = 0
+    @Volatile private var lastPenNx = 0.5f
+    @Volatile private var lastPenNy = 0.5f
+    @Volatile private var lastPenInRange = false
+    @Volatile private var lastPenTipDown = false
 
     private val intervalWindow = ArrayDeque<Float>(128)
     private var lastSampleTimeNs = 0L
@@ -390,21 +421,23 @@ class TabletInputEngine(
             pressure = if (tipDown) 1.0f else 0.0f
         }
 
-        // Barrel button behavior
-        val rawBarrel = (sample.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
-        val hardwareEraser = sample.toolType == MotionEvent.TOOL_TYPE_ERASER
-        var eraser = hardwareEraser
-        var barrel = false
-        when (s.barrelButtonMode) {
-            BarrelButtonMode.DEFAULT -> barrel = rawBarrel
-            BarrelButtonMode.ERASER_WHILE_HELD -> if (rawBarrel) eraser = true
-            BarrelButtonMode.UNDO_SHORTCUT -> {
-                if (rawBarrel && !prevBarrelShortcutDown) {
-                    triggerShortcutTap(HidModifiers.CTRL, listOf(HidKeys.Z))
-                }
-            }
+        // Raw hardware stylus buttons forwarded to PC Server for global / per-app remapping:
+        // bit0=Primary Side, bit1=Secondary Side, bit2=Hardware Tail Eraser, bit3=Aux1, bit4=Aux2
+        var buttonMask = auxStylusKeyMask
+        if ((sample.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0) {
+            buttonMask = buttonMask or (1 shl 0)
         }
-        prevBarrelShortcutDown = rawBarrel
+        if ((sample.buttonState and MotionEvent.BUTTON_STYLUS_SECONDARY) != 0) {
+            buttonMask = buttonMask or (1 shl 1)
+        }
+        if (sample.toolType == MotionEvent.TOOL_TYPE_ERASER) {
+            buttonMask = buttonMask or (1 shl 2)
+        }
+
+        lastPenNx = nx
+        lastPenNy = ny
+        lastPenInRange = inRange
+        lastPenTipDown = tipDown
 
         // Convert Android polar (tilt, orientation) -> Windows Cartesian (tiltX, tiltY) in degrees
         val tiltDeg = Math.toDegrees(sample.tiltRad.toDouble()).toFloat()
@@ -420,8 +453,10 @@ class TabletInputEngine(
                 .setTiltY(if (isStylus) tiltY else 0f)
                 .setInRange(inRange)
                 .setTipDown(tipDown)
-                .setBarrelButton(barrel)
-                .setEraser(eraser)
+                .setBarrelButton((buttonMask and (1 shl 0)) != 0)
+                .setEraser((buttonMask and (1 shl 2)) != 0)
+                .setButtonMask(buttonMask)
+                .setHasButtonMask(true)
                 .setClientTimestampUs(nowUs)
                 .build()
         )

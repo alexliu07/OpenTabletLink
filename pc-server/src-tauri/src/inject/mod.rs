@@ -3,8 +3,10 @@ pub mod synthetic_pen;
 pub mod vmulti_hid;
 
 use crate::monitor::{MonitorDescriptor, RectPx};
+use crate::profiles::StylusButtonAction;
 use crate::proto::otl::{AbsoluteMouseEvent, KeyboardEvent, MouseEvent, PenEvent, TouchEvent};
 use parking_lot::Mutex;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
 pub struct InjectorCapabilities {
@@ -22,6 +24,9 @@ struct InjectorInner {
     synthetic: synthetic_pen::SyntheticPenClient,
     vmulti: vmulti_hid::VhidClient,
     send_input: send_input::SendInputClient,
+    stylus_actions: [StylusButtonAction; 5],
+    prev_stylus_button_mask: u32,
+    stylus_mouse_buttons: u32,
 }
 
 pub struct InputInjector {
@@ -59,7 +64,34 @@ impl InputInjector {
                 synthetic,
                 vmulti,
                 send_input,
+                stylus_actions: [
+                    StylusButtonAction::EraserHold,
+                    StylusButtonAction::BarrelButton,
+                    StylusButtonAction::EraserHold,
+                    StylusButtonAction::Disabled,
+                    StylusButtonAction::Disabled,
+                ],
+                prev_stylus_button_mask: 0,
+                stylus_mouse_buttons: 0,
             }),
+        }
+    }
+
+    pub fn set_stylus_button_actions(&self, actions: [StylusButtonAction; 5]) {
+        let mut g = self.inner.lock();
+        if g.stylus_actions == actions {
+            return;
+        }
+        Self::release_stylus_button_side_effects(&mut g);
+        g.stylus_actions = actions;
+    }
+
+    fn release_stylus_button_side_effects(g: &mut InjectorInner) {
+        g.prev_stylus_button_mask = 0;
+        g.send_input.set_stylus_keyboard(0, &HashSet::new());
+        if g.stylus_mouse_buttons != 0 {
+            g.stylus_mouse_buttons = 0;
+            g.send_input.set_mouse_buttons(0);
         }
     }
 
@@ -127,6 +159,74 @@ impl InputInjector {
 
         let adjusted_pressure = apply_pressure_sensitivity(ev.pressure, g.pressure_sensitivity);
 
+        // Resolve hardware stylus button bitmask against PC global / per-app bindings
+        let raw_mask = if ev.has_button_mask {
+            ev.button_mask
+        } else {
+            (if ev.barrel_button { 1 << 0 } else { 0 }) | (if ev.eraser { 1 << 2 } else { 0 })
+        };
+        let prev_mask = g.prev_stylus_button_mask;
+        g.prev_stylus_button_mask = raw_mask;
+
+        let mut effective_barrel = false;
+        let mut effective_eraser = false;
+        let mut held_kbd_mods = 0u32;
+        let mut held_kbd_keys = HashSet::new();
+        let mut tap_shortcuts: Vec<(u32, Vec<u32>)> = Vec::new();
+        let mut new_mouse_buttons = 0u32;
+
+        for (slot_idx, action) in g.stylus_actions.iter().enumerate() {
+            let bit = 1u32 << slot_idx;
+            let pressed = (raw_mask & bit) != 0;
+            let was_pressed = (prev_mask & bit) != 0;
+
+            match action {
+                StylusButtonAction::BarrelButton => {
+                    if pressed {
+                        effective_barrel = true;
+                    }
+                }
+                StylusButtonAction::EraserHold => {
+                    if pressed {
+                        effective_eraser = true;
+                    }
+                }
+                StylusButtonAction::Shortcut {
+                    modifiers,
+                    hid_key_codes,
+                    hold_mode,
+                } => {
+                    if *hold_mode {
+                        if pressed {
+                            held_kbd_mods |= *modifiers;
+                            for &k in hid_key_codes {
+                                held_kbd_keys.insert(k);
+                            }
+                        }
+                    } else if pressed && !was_pressed {
+                        tap_shortcuts.push((*modifiers, hid_key_codes.clone()));
+                    }
+                }
+                StylusButtonAction::MouseButton { button } => {
+                    if pressed {
+                        new_mouse_buttons |= *button;
+                    }
+                }
+                StylusButtonAction::Disabled => {}
+            }
+        }
+
+        if raw_mask != prev_mask {
+            g.send_input.set_stylus_keyboard(held_kbd_mods, &held_kbd_keys);
+            for (mods, keys) in tap_shortcuts {
+                g.send_input.tap_stylus_shortcut(mods, &keys);
+            }
+            if new_mouse_buttons != g.stylus_mouse_buttons {
+                g.stylus_mouse_buttons = new_mouse_buttons;
+                g.send_input.set_mouse_buttons(new_mouse_buttons);
+            }
+        }
+
         if g.active_backend == "synthetic" && g.synthetic.is_available() {
             // SyntheticPenClient handles state-machine resync & HSYNTHETICPOINTERDEVICE recreation
             // internally. Never silently switch the session permanently to vmulti on transient
@@ -140,8 +240,8 @@ impl InputInjector {
                 ev.twist,
                 ev.in_range,
                 ev.tip_down,
-                ev.barrel_button,
-                ev.eraser,
+                effective_barrel,
+                effective_eraser,
             );
         } else if g.active_backend == "vmulti" && g.vmulti.is_available() {
             let ok = g.vmulti.inject_pen(
@@ -152,26 +252,28 @@ impl InputInjector {
                 ev.tilt_y,
                 ev.in_range,
                 ev.tip_down,
-                ev.barrel_button,
-                ev.eraser,
+                effective_barrel,
+                effective_eraser,
             );
             if !ok {
                 g.vmulti.reconnect();
             }
         } else {
             // Ultimate fallback if neither pen API nor vmulti is present: absolute mouse via SendInput
-            let buttons = (if ev.tip_down { 1 } else { 0 }) | (if ev.barrel_button { 2 } else { 0 });
+            let buttons = (if ev.tip_down { 1 } else { 0 }) | (if effective_barrel { 2 } else { 0 });
             g.send_input.inject_absolute_mouse(px, py, buttons);
         }
     }
 
     pub fn on_pen_stream_started(&self) {
         let mut g = self.inner.lock();
+        Self::release_stylus_button_side_effects(&mut g);
         g.synthetic.reset_on_new_session();
     }
 
     pub fn release_pen(&self) {
         let mut g = self.inner.lock();
+        Self::release_stylus_button_side_effects(&mut g);
         g.synthetic.release_pen();
         g.vmulti.release_pen();
     }

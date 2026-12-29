@@ -14,6 +14,10 @@ pub struct SendInputClient {
     prev_mouse_buttons: u32,
     prev_modifiers: u32,
     prev_hid_keys: HashSet<u32>,
+    deck_modifiers: u32,
+    deck_hid_keys: HashSet<u32>,
+    stylus_modifiers: u32,
+    stylus_hid_keys: HashSet<u32>,
 }
 
 impl SendInputClient {
@@ -22,6 +26,10 @@ impl SendInputClient {
             prev_mouse_buttons: 0,
             prev_modifiers: 0,
             prev_hid_keys: HashSet::new(),
+            deck_modifiers: 0,
+            deck_hid_keys: HashSet::new(),
+            stylus_modifiers: 0,
+            stylus_hid_keys: HashSet::new(),
         }
     }
 
@@ -181,11 +189,49 @@ impl SendInputClient {
         }
     }
 
-    /// HID 6KRO keyboard event injection (clamped to max 6 keys).
+    /// HID 6KRO keyboard event injection from tablet shortcut deck (clamped to max 6 keys).
     pub fn inject_keyboard(&mut self, modifiers: u32, hid_key_codes: &[u32]) {
-        // Enforce HID 6KRO limit
-        let clamped: HashSet<u32> = hid_key_codes
+        self.deck_modifiers = modifiers;
+        self.deck_hid_keys = hid_key_codes
             .iter()
+            .copied()
+            .filter(|&k| k != 0)
+            .take(6)
+            .collect();
+        self.sync_combined_keyboard();
+    }
+
+    /// Update held keyboard shortcuts originating from stylus buttons without clobbering sidebar deck keys.
+    pub fn set_stylus_keyboard(&mut self, modifiers: u32, hid_key_codes: &HashSet<u32>) {
+        self.stylus_modifiers = modifiers;
+        self.stylus_hid_keys = hid_key_codes.iter().copied().filter(|&k| k != 0).take(6).collect();
+        self.sync_combined_keyboard();
+    }
+
+    /// Fire a one-shot keyboard shortcut tap (press + immediate release) from a stylus button.
+    pub fn tap_stylus_shortcut(&mut self, modifiers: u32, hid_key_codes: &[u32]) {
+        let prev_mod = self.stylus_modifiers;
+        let prev_keys = self.stylus_hid_keys.clone();
+        self.stylus_modifiers = prev_mod | modifiers;
+        for &k in hid_key_codes.iter().filter(|&&k| k != 0).take(6) {
+            self.stylus_hid_keys.insert(k);
+        }
+        self.sync_combined_keyboard();
+        self.stylus_modifiers = prev_mod;
+        self.stylus_hid_keys = prev_keys;
+        self.sync_combined_keyboard();
+    }
+
+    /// Press or release mouse buttons from a stylus button binding.
+    pub fn set_mouse_buttons(&mut self, buttons: u32) {
+        self.inject_relative_mouse(0, 0, buttons, 0, 0);
+    }
+
+    fn sync_combined_keyboard(&mut self) {
+        let modifiers = self.deck_modifiers | self.stylus_modifiers;
+        let clamped: HashSet<u32> = self
+            .deck_hid_keys
+            .union(&self.stylus_hid_keys)
             .copied()
             .filter(|&k| k != 0)
             .take(6)

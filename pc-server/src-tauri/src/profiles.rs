@@ -8,9 +8,91 @@
 use anyhow::{Context, Result};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use uuid::Uuid;
+
+pub const STYLUS_BUTTON_SLOTS: [&str; 5] = [
+    "primary_button",
+    "secondary_button",
+    "tail_eraser",
+    "aux_button_1",
+    "aux_button_2",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StylusButtonAction {
+    /// Native Windows pen barrel button (typically right-click / context menu)
+    BarrelButton,
+    /// Native Windows Ink hardware eraser while held
+    EraserHold,
+    /// Keyboard shortcut (supports modifier-only, combos, tap or hold)
+    Shortcut {
+        modifiers: u32,
+        hid_key_codes: Vec<u32>,
+        hold_mode: bool,
+    },
+    /// Mouse button (1=Left, 2=Right, 4=Middle)
+    MouseButton {
+        button: u32,
+    },
+    /// Ignore this stylus button
+    Disabled,
+}
+
+pub fn default_global_stylus_buttons() -> HashMap<String, StylusButtonAction> {
+    let mut map = HashMap::new();
+    map.insert("primary_button".into(), StylusButtonAction::EraserHold);
+    map.insert("secondary_button".into(), StylusButtonAction::BarrelButton);
+    map.insert("tail_eraser".into(), StylusButtonAction::EraserHold);
+    map.insert("aux_button_1".into(), StylusButtonAction::Disabled);
+    map.insert("aux_button_2".into(), StylusButtonAction::Disabled);
+    map
+}
+
+fn sanitize_stylus_action(action: StylusButtonAction) -> StylusButtonAction {
+    match action {
+        StylusButtonAction::Shortcut {
+            modifiers,
+            mut hid_key_codes,
+            hold_mode,
+        } => {
+            hid_key_codes.truncate(6);
+            StylusButtonAction::Shortcut {
+                modifiers,
+                hid_key_codes,
+                hold_mode,
+            }
+        }
+        StylusButtonAction::MouseButton { button } => {
+            let clean = match button {
+                1 | 2 | 4 => button,
+                _ => 2,
+            };
+            StylusButtonAction::MouseButton { button: clean }
+        }
+        other => other,
+    }
+}
+
+fn sanitize_stylus_map(
+    raw: HashMap<String, StylusButtonAction>,
+    fill_defaults: bool,
+) -> HashMap<String, StylusButtonAction> {
+    let mut out = if fill_defaults {
+        default_global_stylus_buttons()
+    } else {
+        HashMap::new()
+    };
+    for (k, v) in raw {
+        if STYLUS_BUTTON_SLOTS.contains(&k.as_str()) {
+            out.insert(k, sanitize_stylus_action(v));
+        }
+    }
+    out
+}
 
 // HID Modifier bitmask (matches proto KeyboardEvent & ShortcutSpec)
 pub const MOD_CTRL: u32 = 1 << 0;
@@ -64,17 +146,23 @@ pub struct AppShortcutProfile {
     #[serde(default)]
     pub is_template: bool,
     pub shortcuts: Vec<ShortcutKeySpec>,
+    /// Per-app stylus button overrides; omitted slot keys inherit `global_stylus_buttons`.
+    #[serde(default)]
+    pub stylus_buttons: HashMap<String, StylusButtonAction>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedProfiles {
     version: u32,
     profiles: Vec<AppShortcutProfile>,
+    #[serde(default = "default_global_stylus_buttons")]
+    global_stylus_buttons: HashMap<String, StylusButtonAction>,
 }
 
 pub struct ProfileManager {
     store_path: PathBuf,
     profiles: RwLock<Vec<AppShortcutProfile>>,
+    global_stylus_buttons: RwLock<HashMap<String, StylusButtonAction>>,
 }
 
 impl ProfileManager {
@@ -85,35 +173,83 @@ impl ProfileManager {
         let _ = fs::create_dir_all(&dir);
         let store_path = dir.join("app_profiles.json");
 
-        let profiles = if store_path.exists() {
+        let (profiles, global_buttons) = if store_path.exists() {
             match fs::read_to_string(&store_path)
                 .ok()
                 .and_then(|raw| serde_json::from_str::<PersistedProfiles>(&raw).ok())
             {
                 Some(p) => {
                     tracing::info!(count = p.profiles.len(), "profiles: loaded app shortcut profiles");
-                    p.profiles
+                    (p.profiles, sanitize_stylus_map(p.global_stylus_buttons, true))
                 }
                 None => {
                     let defaults = default_template_profiles();
-                    let _ = save_to_disk(&store_path, &defaults);
-                    defaults
+                    let btns = default_global_stylus_buttons();
+                    let _ = save_to_disk(&store_path, &defaults, &btns);
+                    (defaults, btns)
                 }
             }
         } else {
             let defaults = default_template_profiles();
-            let _ = save_to_disk(&store_path, &defaults);
-            defaults
+            let btns = default_global_stylus_buttons();
+            let _ = save_to_disk(&store_path, &defaults, &btns);
+            (defaults, btns)
         };
 
         Self {
             store_path,
             profiles: RwLock::new(profiles),
+            global_stylus_buttons: RwLock::new(global_buttons),
         }
     }
 
     pub fn list(&self) -> Vec<AppShortcutProfile> {
         self.profiles.read().clone()
+    }
+
+    pub fn global_stylus_buttons(&self) -> HashMap<String, StylusButtonAction> {
+        self.global_stylus_buttons.read().clone()
+    }
+
+    pub fn set_global_stylus_buttons(
+        &self,
+        buttons: HashMap<String, StylusButtonAction>,
+    ) -> Result<HashMap<String, StylusButtonAction>> {
+        let sanitized = sanitize_stylus_map(buttons, true);
+        let profiles = self.profiles.read().clone();
+        *self.global_stylus_buttons.write() = sanitized.clone();
+        save_to_disk(&self.store_path, &profiles, &sanitized)?;
+        Ok(sanitized)
+    }
+
+    pub fn resolve_stylus_buttons(
+        &self,
+        process_name: Option<&str>,
+        window_title: Option<&str>,
+    ) -> [StylusButtonAction; 5] {
+        let globals = self.global_stylus_buttons.read();
+        let matched = process_name
+            .and_then(|p| self.match_app(p, window_title.unwrap_or("")));
+
+        let resolve_slot = |slot: &str| -> StylusButtonAction {
+            if let Some(ref prof) = matched {
+                if let Some(ov) = prof.stylus_buttons.get(slot) {
+                    return ov.clone();
+                }
+            }
+            globals
+                .get(slot)
+                .cloned()
+                .unwrap_or(StylusButtonAction::Disabled)
+        };
+
+        [
+            resolve_slot(STYLUS_BUTTON_SLOTS[0]),
+            resolve_slot(STYLUS_BUTTON_SLOTS[1]),
+            resolve_slot(STYLUS_BUTTON_SLOTS[2]),
+            resolve_slot(STYLUS_BUTTON_SLOTS[3]),
+            resolve_slot(STYLUS_BUTTON_SLOTS[4]),
+        ]
     }
 
     pub fn upsert(&self, mut profile: AppShortcutProfile) -> Result<Vec<AppShortcutProfile>> {
@@ -145,6 +281,7 @@ impl ProfileManager {
             }
             sc.hid_key_codes.truncate(6); // Enforce HID 6KRO
         }
+        profile.stylus_buttons = sanitize_stylus_map(profile.stylus_buttons, false);
 
         let mut list = self.profiles.write();
         if let Some(existing) = list.iter_mut().find(|p| p.id == profile.id) {
@@ -152,14 +289,16 @@ impl ProfileManager {
         } else {
             list.push(profile);
         }
-        save_to_disk(&self.store_path, &list)?;
+        let globals = self.global_stylus_buttons.read().clone();
+        save_to_disk(&self.store_path, &list, &globals)?;
         Ok(list.clone())
     }
 
     pub fn delete(&self, id: &str) -> Result<Vec<AppShortcutProfile>> {
         let mut list = self.profiles.write();
         list.retain(|p| p.id != id);
-        save_to_disk(&self.store_path, &list)?;
+        let globals = self.global_stylus_buttons.read().clone();
+        save_to_disk(&self.store_path, &list, &globals)?;
         Ok(list.clone())
     }
 
@@ -174,7 +313,8 @@ impl ProfileManager {
         let mut rebuilt = default_template_profiles();
         rebuilt.extend(custom);
         *list = rebuilt;
-        save_to_disk(&self.store_path, &list)?;
+        let globals = self.global_stylus_buttons.read().clone();
+        save_to_disk(&self.store_path, &list, &globals)?;
         Ok(list.clone())
     }
 
@@ -222,10 +362,15 @@ fn match_profile_in_slice<'a>(
     fallback
 }
 
-fn save_to_disk(path: &PathBuf, profiles: &[AppShortcutProfile]) -> Result<()> {
+fn save_to_disk(
+    path: &PathBuf,
+    profiles: &[AppShortcutProfile],
+    global_stylus_buttons: &HashMap<String, StylusButtonAction>,
+) -> Result<()> {
     let payload = PersistedProfiles {
-        version: 1,
+        version: 2,
         profiles: profiles.to_vec(),
+        global_stylus_buttons: global_stylus_buttons.clone(),
     };
     let json = serde_json::to_string_pretty(&payload)?;
     fs::write(path, json).with_context(|| format!("write app profiles to {}", path.display()))?;
@@ -261,6 +406,7 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("ps_size_down", "Size -", 0, &[hid::BRACKET_LEFT], false),
                 key("ps_lasso", "Lasso", 0, &[hid::L], false),
             ],
+            stylus_buttons: HashMap::new(),
         },
         AppShortcutProfile {
             id: "tpl_csp".into(),
@@ -276,6 +422,7 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("csp_size_down", "Size -", 0, &[hid::BRACKET_LEFT], false),
                 key("csp_pan", "Pan", 0, &[hid::SPACE], true),
             ],
+            stylus_buttons: HashMap::new(),
         },
         AppShortcutProfile {
             id: "tpl_krita".into(),
@@ -292,6 +439,7 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("kr_size_down", "Size -", 0, &[hid::BRACKET_LEFT], false),
                 key("kr_pan", "Pan", 0, &[hid::SPACE], true),
             ],
+            stylus_buttons: HashMap::new(),
         },
         AppShortcutProfile {
             id: "tpl_obsidian_excalidraw".into(),
@@ -311,6 +459,7 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("ob_laser", "Laser", 0, &[hid::K], false),
                 key("ob_delete", "Delete", 0, &[hid::DELETE], false),
             ],
+            stylus_buttons: HashMap::new(),
         },
         AppShortcutProfile {
             id: "tpl_osu".into(),
@@ -326,6 +475,7 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("osu_skip", "Skip", 0, &[hid::SPACE], false),
                 key("osu_chat", "Chat", 0, &[hid::F8], false),
             ],
+            stylus_buttons: HashMap::new(),
         },
         AppShortcutProfile {
             id: "tpl_browser".into(),
@@ -344,6 +494,7 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("br_close", "Close Tab", MOD_CTRL, &[hid::W], false),
                 key("br_reload", "Reload", MOD_CTRL, &[hid::R], false),
             ],
+            stylus_buttons: HashMap::new(),
         },
     ]
 }
@@ -379,6 +530,7 @@ mod tests {
             enabled: true,
             is_template: false,
             shortcuts: vec![key("ex_undo", "Undo", MOD_CTRL, &[hid::Z], false)],
+            stylus_buttons: HashMap::new(),
         });
         // Enable generic browser template too
         if let Some(b) = list.iter_mut().find(|p| p.id == "tpl_browser") {

@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   Keyboard,
+  PenTool,
   Plus,
   RotateCcw,
   Save,
@@ -24,7 +25,19 @@ import type {
   AppShortcutProfile,
   ServerStatusDto,
   ShortcutKeySpec,
+  StylusButtonAction,
+  StylusButtonSlot,
 } from "../types";
+
+const STYLUS_SLOTS: StylusButtonSlot[] = [
+  "primary_button",
+  "secondary_button",
+  "tail_eraser",
+  "aux_button_1",
+  "aux_button_2",
+];
+
+const GLOBAL_STYLUS_SELECTION = "__global_stylus__";
 
 interface Props {
   status: ServerStatusDto;
@@ -45,9 +58,7 @@ function makeEmptyShortcut(): ShortcutKeySpec {
 
 function makeNewProfile(processName = ""): AppShortcutProfile {
   const cleanProc = processName.trim().toLowerCase();
-  const baseName = cleanProc
-    ? cleanProc.replace(/\.exe$/i, "")
-    : "New App";
+  const baseName = cleanProc ? cleanProc.replace(/\.exe$/i, "") : "New App";
   const displayName = baseName.charAt(0).toUpperCase() + baseName.slice(1);
   return {
     id: `app_${Math.random().toString(36).slice(2, 10)}`,
@@ -57,44 +68,235 @@ function makeNewProfile(processName = ""): AppShortcutProfile {
     enabled: true,
     is_template: false,
     shortcuts: [],
+    stylus_buttons: {},
   };
 }
 
+function defaultActionForKind(kind: StylusButtonAction["kind"]): StylusButtonAction {
+  switch (kind) {
+    case "barrel_button":
+      return { kind: "barrel_button" };
+    case "eraser_hold":
+      return { kind: "eraser_hold" };
+    case "shortcut":
+      return { kind: "shortcut", modifiers: HID_MOD_CTRL, hid_key_codes: [0x1d], hold_mode: false };
+    case "mouse_button":
+      return { kind: "mouse_button", button: 2 };
+    case "disabled":
+      return { kind: "disabled" };
+  }
+}
+
+interface StylusEditorProps {
+  title: string;
+  subtitle: string;
+  bindings: Record<string, StylusButtonAction>;
+  allowInherit: boolean;
+  recordingSlot: string | null;
+  onStartRecordSlot: (slot: string | null) => void;
+  onChangeSlot: (slot: StylusButtonSlot, action: StylusButtonAction | null) => void;
+  t: Messages;
+}
+
+function StylusButtonsEditor({
+  title,
+  subtitle,
+  bindings,
+  allowInherit,
+  recordingSlot,
+  onStartRecordSlot,
+  onChangeSlot,
+  t,
+}: StylusEditorProps) {
+  return (
+    <div className="space-y-3">
+      <div>
+        <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-300">
+          <PenTool className="h-3.5 w-3.5 text-indigo-400" />
+          {title}
+        </h4>
+        <p className="mt-0.5 text-[11px] text-slate-400">{subtitle}</p>
+      </div>
+
+      <div className="space-y-2">
+        {STYLUS_SLOTS.map((slot) => {
+          const action = bindings[slot];
+          const selectVal = action ? action.kind : allowInherit ? "inherit" : "disabled";
+          const isRecording = recordingSlot === slot;
+
+          return (
+            <div
+              key={slot}
+              className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-200">
+                  {t.stylusSlots[slot] ?? slot}
+                </span>
+                <select
+                  value={selectVal}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === "inherit") {
+                      onChangeSlot(slot, null);
+                    } else {
+                      onChangeSlot(slot, defaultActionForKind(v as StylusButtonAction["kind"]));
+                    }
+                    if (isRecording) onStartRecordSlot(null);
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none"
+                >
+                  {allowInherit && <option value="inherit">{t.actionInheritGlobal}</option>}
+                  <option value="barrel_button">{t.actionBarrel}</option>
+                  <option value="eraser_hold">{t.actionEraser}</option>
+                  <option value="shortcut">{t.actionShortcut}</option>
+                  <option value="mouse_button">{t.actionMouse}</option>
+                  <option value="disabled">{t.actionDisabled}</option>
+                </select>
+              </div>
+
+              {action?.kind === "shortcut" && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2.5">
+                  <div className="flex items-center gap-1">
+                    {[
+                      { mask: HID_MOD_CTRL, name: "Ctrl" },
+                      { mask: HID_MOD_SHIFT, name: "Shift" },
+                      { mask: HID_MOD_ALT, name: "Alt" },
+                      { mask: HID_MOD_WIN, name: "Win" },
+                    ].map((m) => {
+                      const on = (action.modifiers & m.mask) !== 0;
+                      return (
+                        <button
+                          key={m.name}
+                          type="button"
+                          onClick={() =>
+                            onChangeSlot(slot, {
+                              ...action,
+                              modifiers: on
+                                ? action.modifiers & ~m.mask
+                                : action.modifiers | m.mask,
+                            })
+                          }
+                          className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition ${
+                            on
+                              ? "bg-indigo-500/30 text-indigo-200 ring-1 ring-indigo-400/50"
+                              : "bg-slate-900 text-slate-500 hover:text-slate-300"
+                          }`}
+                        >
+                          {m.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <select
+                    value={action.hid_key_codes[0] ?? 0}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      onChangeSlot(slot, {
+                        ...action,
+                        hid_key_codes: val > 0 ? [val] : [],
+                      });
+                    }}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+                  >
+                    <option value={0}>{t.noMainKey}</option>
+                    {HID_KEY_OPTIONS.map((k) => (
+                      <option key={k.usage} value={k.usage}>
+                        {k.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => onStartRecordSlot(isRecording ? null : slot)}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                      isRecording
+                        ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400"
+                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    {isRecording ? t.pressKeyNow : t.recordKey}
+                  </button>
+
+                  <label className="ml-auto flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={action.hold_mode}
+                      onChange={(e) =>
+                        onChangeSlot(slot, { ...action, hold_mode: e.target.checked })
+                      }
+                      className="h-3.5 w-3.5 accent-indigo-500"
+                    />
+                    {t.holdModeLabel}
+                  </label>
+
+                  <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-indigo-300">
+                    {formatShortcutCombo(action.modifiers, action.hid_key_codes)}
+                  </span>
+                </div>
+              )}
+
+              {action?.kind === "mouse_button" && (
+                <div className="mt-2.5 flex items-center gap-2 border-t border-slate-800/80 pt-2.5">
+                  <select
+                    value={action.button}
+                    onChange={(e) =>
+                      onChangeSlot(slot, {
+                        kind: "mouse_button",
+                        button: Number(e.target.value),
+                      })
+                    }
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+                  >
+                    <option value={1}>{t.mouseLeft}</option>
+                    <option value={2}>{t.mouseRight}</option>
+                    <option value={4}>{t.mouseMiddle}</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props) {
-  const [selectedId, setSelectedId] = useState<string | null>(
-    () => status.app_profiles[0]?.id ?? null
-  );
-  const [draft, setDraft] = useState<AppShortcutProfile | null>(
-    () => status.app_profiles[0] ?? null
-  );
-  const [processInput, setProcessInput] = useState<string>(
-    () => status.app_profiles[0]?.process_names.join(", ") ?? ""
+  const [selectedId, setSelectedId] = useState<string | null>(GLOBAL_STYLUS_SELECTION);
+  const [draft, setDraft] = useState<AppShortcutProfile | null>(null);
+  const [processInput, setProcessInput] = useState<string>("");
+  const [globalStylusDraft, setGlobalStylusDraft] = useState<Record<string, StylusButtonAction>>(
+    () => structuredClone(status.global_stylus_buttons ?? {})
   );
   const [recordingIdx, setRecordingIdx] = useState<number | null>(null);
+  const [recordingStylusSlot, setRecordingStylusSlot] = useState<string | null>(null);
 
-  // Sync draft when user switches selection
-  const selectProfile = (p: AppShortcutProfile) => {
-    setSelectedId(p.id);
-    setDraft(structuredClone(p));
-    setProcessInput(p.process_names.join(", "));
+  const selectGlobalStylus = () => {
+    setSelectedId(GLOBAL_STYLUS_SELECTION);
+    setDraft(null);
+    setGlobalStylusDraft(structuredClone(status.global_stylus_buttons ?? {}));
     setRecordingIdx(null);
+    setRecordingStylusSlot(null);
   };
 
-  // Keep selected profile valid if list resets/deletes
-  useEffect(() => {
-    if (!selectedId && status.app_profiles.length > 0) {
-      selectProfile(status.app_profiles[0]);
-    }
-  }, [status.app_profiles.length]);
+  const selectProfile = (p: AppShortcutProfile) => {
+    setSelectedId(p.id);
+    setDraft(structuredClone({ ...p, stylus_buttons: p.stylus_buttons ?? {} }));
+    setProcessInput(p.process_names.join(", "));
+    setRecordingIdx(null);
+    setRecordingStylusSlot(null);
+  };
 
-  // Capture physical keyboard combo when recording a shortcut key
+  // Capture physical keyboard combo for either shortcut row OR stylus button slot
   useEffect(() => {
-    if (recordingIdx === null) return;
+    if (recordingIdx === null && recordingStylusSlot === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
       const usage = domCodeToHidUsage(e.code);
-      // Wait for a non-modifier key (unless Escape cancels? No, allow Escape to be recorded!)
       if (usage === null) return;
 
       let mods = 0;
@@ -103,22 +305,59 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
       if (e.altKey) mods |= HID_MOD_ALT;
       if (e.metaKey) mods |= HID_MOD_WIN;
 
-      setDraft((prev) => {
-        if (!prev) return prev;
-        const shortcuts = [...prev.shortcuts];
-        if (!shortcuts[recordingIdx]) return prev;
-        shortcuts[recordingIdx] = {
-          ...shortcuts[recordingIdx],
-          modifiers: mods,
-          hid_key_codes: [usage],
-        };
-        return { ...prev, shortcuts };
-      });
-      setRecordingIdx(null);
+      if (recordingIdx !== null) {
+        setDraft((prev) => {
+          if (!prev) return prev;
+          const shortcuts = [...prev.shortcuts];
+          if (!shortcuts[recordingIdx]) return prev;
+          shortcuts[recordingIdx] = {
+            ...shortcuts[recordingIdx],
+            modifiers: mods,
+            hid_key_codes: [usage],
+          };
+          return { ...prev, shortcuts };
+        });
+        setRecordingIdx(null);
+      } else if (recordingStylusSlot !== null) {
+        if (selectedId === GLOBAL_STYLUS_SELECTION) {
+          setGlobalStylusDraft((prev) => {
+            const cur = prev[recordingStylusSlot];
+            const hold = cur?.kind === "shortcut" ? cur.hold_mode : false;
+            return {
+              ...prev,
+              [recordingStylusSlot]: {
+                kind: "shortcut",
+                modifiers: mods,
+                hid_key_codes: [usage],
+                hold_mode: hold,
+              },
+            };
+          });
+        } else {
+          setDraft((prev) => {
+            if (!prev) return prev;
+            const cur = prev.stylus_buttons[recordingStylusSlot];
+            const hold = cur?.kind === "shortcut" ? cur.hold_mode : false;
+            return {
+              ...prev,
+              stylus_buttons: {
+                ...prev.stylus_buttons,
+                [recordingStylusSlot]: {
+                  kind: "shortcut",
+                  modifiers: mods,
+                  hid_key_codes: [usage],
+                  hold_mode: hold,
+                },
+              },
+            };
+          });
+        }
+        setRecordingStylusSlot(null);
+      }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [recordingIdx]);
+  }, [recordingIdx, recordingStylusSlot, selectedId]);
 
   const handleToggleEnabled = async (profile: AppShortcutProfile) => {
     try {
@@ -128,6 +367,19 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
       if (draft?.id === profile.id) {
         setDraft((d) => (d ? { ...d, enabled: updated.enabled } : d));
       }
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  const handleSaveGlobalStylus = async () => {
+    try {
+      const next = await invoke<ServerStatusDto>("set_global_stylus_buttons", {
+        buttons: globalStylusDraft,
+      });
+      onStatusUpdated(next);
+      setGlobalStylusDraft(structuredClone(next.global_stylus_buttons ?? {}));
+      showToast(t.toastStylusSaved);
     } catch (err) {
       showToast(String(err));
     }
@@ -163,9 +415,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
       if (next.app_profiles.length > 0) {
         selectProfile(next.app_profiles[0]);
       } else {
-        setSelectedId(null);
-        setDraft(null);
-        setProcessInput("");
+        selectGlobalStylus();
       }
     } catch (err) {
       showToast(String(err));
@@ -176,7 +426,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
     try {
       const next = await invoke<ServerStatusDto>("reset_default_profiles");
       onStatusUpdated(next);
-      if (next.app_profiles.length > 0) {
+      if (selectedId !== GLOBAL_STYLUS_SELECTION && next.app_profiles.length > 0) {
         const match = next.app_profiles.find((p) => p.id === selectedId) ?? next.app_profiles[0];
         selectProfile(match);
       }
@@ -199,6 +449,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
     setDraft(created);
     setProcessInput(created.process_names.join(", "));
     setRecordingIdx(null);
+    setRecordingStylusSlot(null);
   };
 
   const updateShortcut = (idx: number, patch: Partial<ShortcutKeySpec>) => {
@@ -320,7 +571,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
 
       {/* Profiles List + Editor */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Profile List */}
+        {/* Left: Global Stylus Card + App Profiles List */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 lg:col-span-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -335,6 +586,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                   setDraft(created);
                   setProcessInput("");
                   setRecordingIdx(null);
+                  setRecordingStylusSlot(null);
                 }}
                 className="inline-flex items-center gap-1 rounded-lg bg-indigo-500 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-400"
               >
@@ -352,9 +604,28 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
           </div>
 
           <div className="space-y-2">
+            {/* Pinned Global Stylus Buttons entry */}
+            <div
+              onClick={selectGlobalStylus}
+              className={`cursor-pointer rounded-xl border p-3 transition ${
+                selectedId === GLOBAL_STYLUS_SELECTION
+                  ? "border-cyan-400 bg-cyan-500/15"
+                  : "border-slate-800 bg-slate-950/70 hover:border-slate-700"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <PenTool className="h-4 w-4 text-cyan-400" />
+                <span className="text-sm font-semibold text-slate-100">{t.globalStylusTitle}</span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400">
+                {STYLUS_SLOTS.length} slots · Global Default
+              </div>
+            </div>
+
             {status.app_profiles.map((p) => {
               const selected = draft?.id === p.id;
               const active = status.active_profile_id === p.id;
+              const stylusOverrides = Object.keys(p.stylus_buttons ?? {}).length;
               return (
                 <div
                   key={p.id}
@@ -392,6 +663,11 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                       {p.is_template ? t.templateBadge : t.customBadge}
                     </span>
                     <span>{p.shortcuts.length} keys</span>
+                    {stylusOverrides > 0 && (
+                      <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-cyan-300">
+                        {stylusOverrides} pen
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -399,10 +675,39 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
           </div>
         </section>
 
-        {/* Right: Profile Editor */}
+        {/* Right: Global Stylus Editor OR Selected App Profile Editor */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 lg:col-span-8">
-          {draft ? (
+          {selectedId === GLOBAL_STYLUS_SELECTION ? (
             <div className="space-y-4">
+              <StylusButtonsEditor
+                title={t.globalStylusTitle}
+                subtitle={t.globalStylusSubtitle}
+                bindings={globalStylusDraft}
+                allowInherit={false}
+                recordingSlot={recordingStylusSlot}
+                onStartRecordSlot={(slot) => {
+                  setRecordingIdx(null);
+                  setRecordingStylusSlot(slot);
+                }}
+                onChangeSlot={(slot, action) => {
+                  if (!action) return;
+                  setGlobalStylusDraft((prev) => ({ ...prev, [slot]: action }));
+                }}
+                t={t}
+              />
+              <div className="flex justify-end border-t border-slate-800 pt-4">
+                <button
+                  type="button"
+                  onClick={handleSaveGlobalStylus}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {t.saveGlobalStylus}
+                </button>
+              </div>
+            </div>
+          ) : draft ? (
+            <div className="space-y-5">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-300">
@@ -477,7 +782,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                   </button>
                 </div>
 
-                <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                   {draft.shortcuts.map((sc, idx) => {
                     const isRecording = recordingIdx === idx;
                     const primaryKey = sc.hid_key_codes[0] ?? 0;
@@ -486,7 +791,6 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                         key={sc.id + idx}
                         className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5"
                       >
-                        {/* Button label */}
                         <input
                           type="text"
                           value={sc.label}
@@ -495,7 +799,6 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                           className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none"
                         />
 
-                        {/* Modifier toggle pills */}
                         <div className="flex items-center gap-1">
                           {[
                             { mask: HID_MOD_CTRL, name: "Ctrl" },
@@ -527,7 +830,6 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                           })}
                         </div>
 
-                        {/* Key selector dropdown */}
                         <select
                           value={primaryKey}
                           onChange={(e) => {
@@ -546,10 +848,12 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                           ))}
                         </select>
 
-                        {/* One-click physical key recorder */}
                         <button
                           type="button"
-                          onClick={() => setRecordingIdx(isRecording ? null : idx)}
+                          onClick={() => {
+                            setRecordingStylusSlot(null);
+                            setRecordingIdx(isRecording ? null : idx);
+                          }}
                           className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
                             isRecording
                               ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400"
@@ -559,7 +863,6 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                           {isRecording ? t.pressKeyNow : t.recordKey}
                         </button>
 
-                        {/* Hold mode checkbox */}
                         <label className="ml-auto flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
                           <input
                             type="checkbox"
@@ -570,12 +873,10 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                           {t.holdModeLabel}
                         </label>
 
-                        {/* Preview badge */}
                         <span className="hidden rounded bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-indigo-300 xl:inline">
                           {formatShortcutCombo(sc.modifiers, sc.hid_key_codes)}
                         </span>
 
-                        {/* Reorder & delete */}
                         <div className="flex items-center gap-0.5">
                           <button
                             type="button"
@@ -605,6 +906,34 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Per-App Stylus Button Overrides */}
+              <div className="border-t border-slate-800 pt-4">
+                <StylusButtonsEditor
+                  title={t.perAppStylusTitle}
+                  subtitle={t.perAppStylusSubtitle}
+                  bindings={draft.stylus_buttons}
+                  allowInherit={true}
+                  recordingSlot={recordingStylusSlot}
+                  onStartRecordSlot={(slot) => {
+                    setRecordingIdx(null);
+                    setRecordingStylusSlot(slot);
+                  }}
+                  onChangeSlot={(slot, action) => {
+                    setDraft((prev) => {
+                      if (!prev) return prev;
+                      const nextButtons = { ...prev.stylus_buttons };
+                      if (action === null) {
+                        delete nextButtons[slot];
+                      } else {
+                        nextButtons[slot] = action;
+                      }
+                      return { ...prev, stylus_buttons: nextButtons };
+                    });
+                  }}
+                  t={t}
+                />
               </div>
 
               {/* Footer Actions */}

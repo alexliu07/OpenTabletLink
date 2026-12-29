@@ -1,7 +1,7 @@
 use crate::inject::InputInjector;
 use crate::metrics::{LinkMetricsSnapshot, LinkStallMeter};
 use crate::monitor::{enumerate_monitors, MonitorDescriptor};
-use crate::profiles::{AppShortcutProfile, ProfileManager};
+use crate::profiles::{AppShortcutProfile, ProfileManager, StylusButtonAction};
 use crate::proto::otl::{
     ForegroundApp, LinkQuality, MonitorInfo, OperatingSystem, PenBackend, ServerInfo, ShortcutSpec,
 };
@@ -9,6 +9,7 @@ use crate::security::{PairedDevice, SecurityManager};
 use crate::window_watch::ForegroundAppInfo;
 use parking_lot::RwLock;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -64,6 +65,7 @@ pub struct ServerStatusDto {
     pub active_profile_name: Option<String>,
     pub recent_apps: Vec<ForegroundAppInfo>,
     pub app_profiles: Vec<AppShortcutProfile>,
+    pub global_stylus_buttons: HashMap<String, StylusButtonAction>,
 }
 
 pub struct ServerState {
@@ -102,6 +104,7 @@ impl ServerState {
 
         let injector = Arc::new(InputInjector::new(monitors.clone(), primary_idx));
         let profiles = Arc::new(ProfileManager::load_or_init());
+        injector.set_stylus_button_actions(profiles.resolve_stylus_buttons(None, None));
         let (server_info_tx, _) = broadcast::channel(32);
         let (link_quality_tx, _) = broadcast::channel(32);
         let (pen_sample_tx, _) = broadcast::channel(256);
@@ -127,6 +130,15 @@ impl ServerState {
         }
     }
 
+    fn sync_effective_stylus_buttons(&self) {
+        let fg = self.foreground_app.read().clone();
+        let resolved = self.profiles.resolve_stylus_buttons(
+            fg.as_ref().map(|f| f.process_name.as_str()),
+            fg.as_ref().map(|f| f.window_title.as_str()),
+        );
+        self.injector.set_stylus_button_actions(resolved);
+    }
+
     pub fn on_foreground_app_changed(&self, info: ForegroundAppInfo) {
         *self.foreground_app.write() = Some(info.clone());
         {
@@ -135,24 +147,39 @@ impl ServerState {
             recent.insert(0, info);
             recent.truncate(15);
         }
+        self.sync_effective_stylus_buttons();
         self.broadcast_server_info();
     }
 
     pub fn upsert_app_profile(&self, profile: AppShortcutProfile) -> Result<(), String> {
         self.profiles.upsert(profile).map_err(|e| e.to_string())?;
+        self.sync_effective_stylus_buttons();
         self.broadcast_server_info();
         Ok(())
     }
 
     pub fn delete_app_profile(&self, id: &str) -> Result<(), String> {
         self.profiles.delete(id).map_err(|e| e.to_string())?;
+        self.sync_effective_stylus_buttons();
         self.broadcast_server_info();
         Ok(())
     }
 
     pub fn reset_default_profiles(&self) -> Result<(), String> {
         self.profiles.reset_templates().map_err(|e| e.to_string())?;
+        self.sync_effective_stylus_buttons();
         self.broadcast_server_info();
+        Ok(())
+    }
+
+    pub fn set_global_stylus_buttons(
+        &self,
+        buttons: HashMap<String, StylusButtonAction>,
+    ) -> Result<(), String> {
+        self.profiles
+            .set_global_stylus_buttons(buttons)
+            .map_err(|e| e.to_string())?;
+        self.sync_effective_stylus_buttons();
         Ok(())
     }
 
@@ -294,6 +321,7 @@ impl ServerState {
             active_profile_name: matched.as_ref().map(|p| p.name.clone()),
             recent_apps: self.recent_apps.read().clone(),
             app_profiles: self.profiles.list(),
+            global_stylus_buttons: self.profiles.global_stylus_buttons(),
         }
     }
 }

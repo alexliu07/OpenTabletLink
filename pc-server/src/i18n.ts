@@ -175,6 +175,22 @@ export interface Messages {
   toastProfileSaved: (name: string) => string;
   toastProfileDeleted: string;
   toastTemplatesReset: string;
+  globalStylusTitle: string;
+  globalStylusSubtitle: string;
+  perAppStylusTitle: string;
+  perAppStylusSubtitle: string;
+  stylusSlots: Record<string, string>;
+  actionInheritGlobal: string;
+  actionBarrel: string;
+  actionEraser: string;
+  actionShortcut: string;
+  actionMouse: string;
+  actionDisabled: string;
+  mouseLeft: string;
+  mouseRight: string;
+  mouseMiddle: string;
+  saveGlobalStylus: string;
+  toastStylusSaved: string;
 }
 
 const EN: Messages = {
@@ -289,6 +305,28 @@ const EN: Messages = {
   toastProfileSaved: (name) => `Saved profile: ${name}`,
   toastProfileDeleted: "App profile deleted",
   toastTemplatesReset: "Built-in templates restored",
+  globalStylusTitle: "Global Stylus Buttons",
+  globalStylusSubtitle: "Default pen button actions used across all apps unless overridden.",
+  perAppStylusTitle: "App-Specific Stylus Buttons",
+  perAppStylusSubtitle: "Override global pen button slots while this app is in the foreground.",
+  stylusSlots: {
+    primary_button: "Side Button 1 (Primary)",
+    secondary_button: "Side Button 2 (Secondary)",
+    tail_eraser: "Tail Eraser (Hardware)",
+    aux_button_1: "Extra Slot 1 (Tertiary / Aux)",
+    aux_button_2: "Extra Slot 2 (Tail Key / OEM)",
+  },
+  actionInheritGlobal: "Inherit Global",
+  actionBarrel: "Native Barrel / Right Click",
+  actionEraser: "Hold for Eraser",
+  actionShortcut: "Keyboard Shortcut",
+  actionMouse: "Mouse Button",
+  actionDisabled: "Disabled",
+  mouseLeft: "Left Click",
+  mouseRight: "Right Click",
+  mouseMiddle: "Middle Click",
+  saveGlobalStylus: "Save Global Stylus Buttons",
+  toastStylusSaved: "Global stylus button bindings saved",
 };
 
 const ZH_CN: Messages = {
@@ -402,6 +440,28 @@ const ZH_CN: Messages = {
   toastProfileSaved: (name) => `已保存配置：${name}`,
   toastProfileDeleted: "已删除该应用配置",
   toastTemplatesReset: "已恢复内置应用模板",
+  globalStylusTitle: "全局触控笔按键",
+  globalStylusSubtitle: "所有应用的默认触控笔按键映射（可为不同平板笔预留多组按键槽位）。",
+  perAppStylusTitle: "本应用专属触控笔按键",
+  perAppStylusSubtitle: "在此应用位于前台时覆盖全局触控笔按键（默认跟随全局）。",
+  stylusSlots: {
+    primary_button: "侧键 1（主侧键）",
+    secondary_button: "侧键 2（副侧键）",
+    tail_eraser: "笔尾橡皮擦（硬件）",
+    aux_button_1: "扩展槽位 1（第三键 / 辅助键）",
+    aux_button_2: "扩展槽位 2（尾键 / 隔空键）",
+  },
+  actionInheritGlobal: "跟随全局",
+  actionBarrel: "原生侧键 / 右键",
+  actionEraser: "按住切换橡皮擦",
+  actionShortcut: "自定义快捷键",
+  actionMouse: "鼠标按键",
+  actionDisabled: "禁用",
+  mouseLeft: "鼠标左键",
+  mouseRight: "鼠标右键",
+  mouseMiddle: "鼠标中键",
+  saveGlobalStylus: "保存全局触控笔按键",
+  toastStylusSaved: "已保存全局触控笔按键设置",
 };
 
 const ZH_TW: Messages = {
@@ -515,6 +575,28 @@ const ZH_TW: Messages = {
   toastProfileSaved: (name) => `已儲存設定：${name}`,
   toastProfileDeleted: "已刪除此應用設定",
   toastTemplatesReset: "已還原內建範本",
+  globalStylusTitle: "全域觸控筆按鍵",
+  globalStylusSubtitle: "所有應用程式的預設觸控筆按鍵對應（為不同平板筆預留多組槽位）。",
+  perAppStylusTitle: "此應用專屬觸控筆按鍵",
+  perAppStylusSubtitle: "此應用位於前景時覆蓋全域觸控筆按鍵（預設跟隨全域）。",
+  stylusSlots: {
+    primary_button: "側鍵 1（主側鍵）",
+    secondary_button: "側鍵 2（副側鍵）",
+    tail_eraser: "筆尾橡皮擦（硬體）",
+    aux_button_1: "擴充槽位 1（第三鍵 / 輔助鍵）",
+    aux_button_2: "擴充槽位 2（尾鍵 / 隔空鍵）",
+  },
+  actionInheritGlobal: "跟隨全域",
+  actionBarrel: "原生側鍵 / 右鍵",
+  actionEraser: "按住切換橡皮擦",
+  actionShortcut: "自訂快捷鍵",
+  actionMouse: "滑鼠按鍵",
+  actionDisabled: "停用",
+  mouseLeft: "滑鼠左鍵",
+  mouseRight: "滑鼠右鍵",
+  mouseMiddle: "滑鼠中鍵",
+  saveGlobalStylus: "儲存全域觸控筆按鍵",
+  toastStylusSaved: "已儲存全域觸控筆按鍵設定",
 };
 
 const JA: Messages = {
@@ -628,6 +710,28 @@ const JA: Messages = {
   toastProfileSaved: (name) => `プロファイルを保存しました: ${name}`,
   toastProfileDeleted: "プロファイルを削除しました",
   toastTemplatesReset: "内蔵テンプレートを復元しました",
+  globalStylusTitle: "グローバルスタイラスボタン",
+  globalStylusSubtitle: "すべてのアプリに適用される既定のペンボタン割り当て（複数スロット対応）。",
+  perAppStylusTitle: "アプリ専用スタイラスボタン",
+  perAppStylusSubtitle: "このアプリが前面にあるときのみグローバル設定を上書きします。",
+  stylusSlots: {
+    primary_button: "サイドボタン 1（主）",
+    secondary_button: "サイドボタン 2（副）",
+    tail_eraser: "テール消しゴム（ハードウェア）",
+    aux_button_1: "拡張スロット 1（第3ボタン等）",
+    aux_button_2: "拡張スロット 2（テール/拡張）",
+  },
+  actionInheritGlobal: "グローバルに従う",
+  actionBarrel: "ネイティブ側鍵 / 右クリック",
+  actionEraser: "押している間消しゴム",
+  actionShortcut: "キーボードショートカット",
+  actionMouse: "マウスボタン",
+  actionDisabled: "無効",
+  mouseLeft: "左クリック",
+  mouseRight: "右クリック",
+  mouseMiddle: "中クリック",
+  saveGlobalStylus: "グローバル設定を保存",
+  toastStylusSaved: "グローバルスタイラスボタン設定を保存しました",
 };
 
 const DICTIONARIES: Record<ResolvedLocale, Messages> = {

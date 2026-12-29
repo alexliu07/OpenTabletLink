@@ -33,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.opentabletlink.data.BarrelButtonMode
 import com.opentabletlink.data.InputMode
 import com.opentabletlink.data.OrientationLockMode
 import com.opentabletlink.data.PassiveClutchMode
@@ -229,16 +228,11 @@ fun SettingsScreen(viewModel: TabletViewModel) {
                         )
                     }
 
-                    Text(str.barrelButtonTitle, style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BarrelButtonMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = s.barrelButtonMode == mode,
-                                onClick = { viewModel.updateSettings { it.copy(barrelButtonMode = mode) } },
-                                label = { Text(str.barrelLabel(mode)) }
-                            )
-                        }
-                    }
+                    Text(
+                        str.stylusButtonsPcHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Text(str.passiveClutchTitle, style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

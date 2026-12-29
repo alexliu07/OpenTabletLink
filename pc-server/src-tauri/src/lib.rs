@@ -11,12 +11,13 @@ mod usb;
 mod window_watch;
 
 use crate::mdns::{discover_lan_ipv4s, MdnsAdvertiser};
-use crate::profiles::AppShortcutProfile;
+use crate::profiles::{AppShortcutProfile, StylusButtonAction};
 use crate::security::SecurityManager;
 use crate::state::{ServerState, ServerStatusDto, LAN_PORT, USB_LOOPBACK_PORT};
 use crate::usb::AdbOverview;
 use crate::window_watch::ForegroundWindowWatcher;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -121,6 +122,15 @@ fn delete_app_profile(
 #[tauri::command]
 fn reset_default_profiles(ctx: tauri::State<'_, AppContext>) -> Result<ServerStatusDto, String> {
     ctx.state.reset_default_profiles()?;
+    Ok(ctx.state.status_dto())
+}
+
+#[tauri::command]
+fn set_global_stylus_buttons(
+    ctx: tauri::State<'_, AppContext>,
+    buttons: HashMap<String, StylusButtonAction>,
+) -> Result<ServerStatusDto, String> {
+    ctx.state.set_global_stylus_buttons(buttons)?;
     Ok(ctx.state.status_dto())
 }
 
@@ -299,6 +309,7 @@ pub fn run() {
             upsert_app_profile,
             delete_app_profile,
             reset_default_profiles,
+            set_global_stylus_buttons,
             list_adb_devices,
             connect_adb_usb,
             kill_adb,
