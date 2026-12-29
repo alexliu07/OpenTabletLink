@@ -443,16 +443,12 @@ export function HandwritingPadView({ t }: Props) {
                 </button>
               );
             })
-          ) : (
+          ) : recognizing || isPassword ? (
             <span className="flex items-center gap-1.5 truncate px-1 text-[11px] text-slate-400">
               <PenTool className="h-3 w-3 shrink-0 text-indigo-400" />
-              {recognizing
-                ? t.hwRecognizing
-                : isPassword
-                  ? t.hwPasswordHint
-                  : t.hwWriteHint}
+              {recognizing ? t.hwRecognizing : t.hwPasswordHint}
             </span>
-          )}
+          ) : null}
         </div>
 
         {/* Action Buttons */}
@@ -516,12 +512,10 @@ export function HandwritingPadView({ t }: Props) {
         {/* Subtle horizontal baseline guide */}
         <div className="pointer-events-none absolute inset-x-4 top-1/2 border-t border-dashed border-slate-800/90" />
 
-        {!hasInk && (
+        {!hasInk && committedText && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <span className="text-xs text-slate-500/80">
-              {committedText
-                ? t.hwCommittedHint(committedText)
-                : t.hwCanvasPlaceholder}
+              {t.hwCommittedHint(committedText)}
             </span>
           </div>
         )}

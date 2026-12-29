@@ -203,10 +203,8 @@ export interface Messages {
   hwAutoCommitLabel: string;
   hwPreviewBtn: string;
   hwTestInputPlaceholder: string;
-  hwWriteHint: string;
   hwPasswordHint: string;
   hwRecognizing: string;
-  hwCanvasPlaceholder: string;
   hwCommittedHint: (text: string) => string;
   hwDragHint: string;
   hwBackspace: string;
@@ -374,10 +372,8 @@ const EN: Messages = {
   hwAutoCommitLabel: "Auto-commit pause delay",
   hwPreviewBtn: "Test Handwriting Pad",
   hwTestInputPlaceholder: "Click here to test handwriting input...",
-  hwWriteHint: "Write below — auto-commits on pause",
   hwPasswordHint: "Password field — write below",
   hwRecognizing: "Recognizing...",
-  hwCanvasPlaceholder: "Handwrite here (click other candidates above to replace)",
   hwCommittedHint: (text) => `Inserted "${text}" — keep writing or tap another candidate to replace`,
   hwDragHint: "Drag to reposition",
   hwBackspace: "Backspace",
@@ -544,10 +540,8 @@ const ZH_CN: Messages = {
   hwAutoCommitLabel: "停笔自动上屏延迟",
   hwPreviewBtn: "打开写字板测试",
   hwTestInputPlaceholder: "可在此输入框内测试手写识别上屏...",
-  hwWriteHint: "在下方手写，停笔自动上屏",
   hwPasswordHint: "密码框 — 在下方手写",
   hwRecognizing: "正在识别...",
-  hwCanvasPlaceholder: "在此手写文字（停笔自动输入第 1 候选，点上方其他候选可替换）",
   hwCommittedHint: (text) => `已输入「${text}」— 可继续书写，或点击上方其他候选词替换`,
   hwDragHint: "拖动移动写字板",
   hwBackspace: "退格",
@@ -714,10 +708,8 @@ const ZH_TW: Messages = {
   hwAutoCommitLabel: "停筆自動輸入延遲",
   hwPreviewBtn: "開啟寫字板測試",
   hwTestInputPlaceholder: "可在此輸入框測試手寫辨識輸入...",
-  hwWriteHint: "在下方手寫，停筆自動輸入",
   hwPasswordHint: "密碼欄 — 在下方手寫",
   hwRecognizing: "正在辨識...",
-  hwCanvasPlaceholder: "在此手寫文字（停筆自動輸入第 1 候選，點上方其他候選可替換）",
   hwCommittedHint: (text) => `已輸入「${text}」— 可繼續書寫，或點擊上方其他候選詞替換`,
   hwDragHint: "拖曳移動寫字板",
   hwBackspace: "退格",
@@ -884,10 +876,8 @@ const JA: Messages = {
   hwAutoCommitLabel: "自動確定までの待機時間",
   hwPreviewBtn: "手書きパッドをテスト",
   hwTestInputPlaceholder: "ここで手書き入力をテストできます...",
-  hwWriteHint: "下に手書きすると自動確定されます",
   hwPasswordHint: "パスワード欄 — 下に手書き",
   hwRecognizing: "認識中...",
-  hwCanvasPlaceholder: "ここに手書き（自動確定後も上の候補タップで置換可能）",
   hwCommittedHint: (text) => `「${text}」を入力済 — 続けて書くか上の候補で置換`,
   hwDragHint: "ドラッグして移動",
   hwBackspace: "Backspace",
