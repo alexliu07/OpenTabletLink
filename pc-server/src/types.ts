@@ -62,6 +62,7 @@ export type StylusButtonSlot =
   | "slide_down";
 
 export type StylusButtonAction =
+  | { kind: "general_shortcut"; shortcut_id: string }
   | { kind: "app_shortcut"; shortcut_id: string }
   | {
       kind: "shortcut";

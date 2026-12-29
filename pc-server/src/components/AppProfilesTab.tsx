@@ -71,6 +71,19 @@ function slotIcon(slot: StylusButtonSlot) {
   }
 }
 
+const GENERAL_SHORTCUTS: ShortcutKeySpec[] = [
+  { id: "esc", label: "Esc", modifiers: 0, hid_key_codes: [0x29], hold_mode: false },
+  { id: "shift", label: "Shift", modifiers: HID_MOD_SHIFT, hid_key_codes: [], hold_mode: true },
+  { id: "copy", label: "Copy", modifiers: HID_MOD_CTRL, hid_key_codes: [0x06], hold_mode: false },
+  { id: "paste", label: "Paste", modifiers: HID_MOD_CTRL, hid_key_codes: [0x19], hold_mode: false },
+  { id: "cut", label: "Cut", modifiers: HID_MOD_CTRL, hid_key_codes: [0x1b], hold_mode: false },
+  { id: "save", label: "Save", modifiers: HID_MOD_CTRL, hid_key_codes: [0x16], hold_mode: false },
+  { id: "undo", label: "Undo", modifiers: HID_MOD_CTRL, hid_key_codes: [0x1d], hold_mode: false },
+  { id: "redo", label: "Redo", modifiers: HID_MOD_CTRL | HID_MOD_SHIFT, hid_key_codes: [0x1d], hold_mode: false },
+  { id: "pen", label: "Pen", modifiers: 0, hid_key_codes: [0x13], hold_mode: false },
+  { id: "eraser", label: "Eraser", modifiers: 0, hid_key_codes: [0x08], hold_mode: false },
+];
+
 function summarizeStylusAction(
   action: StylusButtonAction | undefined,
   appShortcuts: ShortcutKeySpec[],
@@ -82,6 +95,12 @@ function summarizeStylusAction(
   }
   if (action.kind === "shortcut") {
     return formatShortcutCombo(action.modifiers, action.hid_key_codes);
+  }
+  if (action.kind === "general_shortcut") {
+    const found = GENERAL_SHORTCUTS.find((s) => s.id === action.shortcut_id);
+    if (!found) return t.actionDisabled;
+    const name = t.generalShortcutLabels[found.id] ?? found.label;
+    return `${name} (${formatShortcutCombo(found.modifiers, found.hid_key_codes)})`;
   }
   if (action.kind === "app_shortcut") {
     const found = appShortcuts.find((s) => s.id === action.shortcut_id);
@@ -132,6 +151,8 @@ function defaultActionForKind(
   appShortcuts: ShortcutKeySpec[]
 ): StylusButtonAction {
   switch (kind) {
+    case "general_shortcut":
+      return { kind: "general_shortcut", shortcut_id: "undo" };
     case "app_shortcut":
       return { kind: "app_shortcut", shortcut_id: appShortcuts[0]?.id ?? "" };
     case "shortcut":
@@ -186,8 +207,8 @@ function StylusButtonsEditor({
   const renderSlotCard = (slot: StylusButtonSlot, iconAccent: string) => {
     const action = bindings[slot];
     const validKinds = allowInherit
-      ? ["app_shortcut", "shortcut", "mouse_button", "disabled"]
-      : ["shortcut", "mouse_button", "disabled"];
+      ? ["app_shortcut", "general_shortcut", "shortcut", "mouse_button", "disabled"]
+      : ["general_shortcut", "shortcut", "mouse_button", "disabled"];
     const selectVal =
       action && validKinds.includes(action.kind)
         ? action.kind
@@ -262,11 +283,38 @@ function StylusButtonsEditor({
           >
             {allowInherit && <option value="inherit">{t.actionInheritGlobal}</option>}
             {allowInherit && <option value="app_shortcut">{t.actionAppShortcut}</option>}
+            <option value="general_shortcut">{t.actionGeneralShortcut}</option>
             <option value="shortcut">{t.actionShortcut}</option>
             <option value="mouse_button">{t.actionMouse}</option>
             <option value="disabled">{t.actionDisabled}</option>
           </select>
         </div>
+
+        {action?.kind === "general_shortcut" && (
+          <div className="mt-2.5 flex items-center gap-2 border-t border-slate-800/80 pt-2.5">
+            <select
+              value={
+                GENERAL_SHORTCUTS.some((s) => s.id === action.shortcut_id)
+                  ? action.shortcut_id
+                  : GENERAL_SHORTCUTS[0].id
+              }
+              onChange={(e) =>
+                onChangeSlot(slot, {
+                  kind: "general_shortcut",
+                  shortcut_id: e.target.value,
+                })
+              }
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+            >
+              {GENERAL_SHORTCUTS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {t.generalShortcutLabels[s.id] ?? s.label} (
+                  {formatShortcutCombo(s.modifiers, s.hid_key_codes)})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {allowInherit && action?.kind === "app_shortcut" && (
           <div className="mt-2.5 flex items-center gap-2 border-t border-slate-800/80 pt-2.5">

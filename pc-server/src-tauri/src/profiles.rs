@@ -29,6 +29,10 @@ pub enum StylusButtonAction {
     /// Legacy variants kept only for graceful deserialization of older config files
     BarrelButton,
     EraserHold,
+    /// Reference one of the universal/general shortcuts (Esc/Shift/Copy/Paste/Cut/Save/Undo/Redo/Pen/Eraser)
+    GeneralShortcut {
+        shortcut_id: String,
+    },
     /// Reference a shortcut configured inside the current AppShortcutProfile
     AppShortcut {
         shortcut_id: String,
@@ -49,20 +53,52 @@ pub enum StylusButtonAction {
 
 pub fn default_global_stylus_buttons() -> HashMap<String, StylusButtonAction> {
     let mut map = HashMap::new();
-    map.insert("primary_button".into(), StylusButtonAction::MouseButton { button: 2 });
-    map.insert("secondary_button".into(), StylusButtonAction::Disabled);
-    map.insert("tail_eraser".into(), StylusButtonAction::Disabled);
-    map.insert("double_tap".into(), StylusButtonAction::Disabled);
-    map.insert("pinch".into(), StylusButtonAction::Disabled);
-    map.insert("slide_up".into(), StylusButtonAction::Disabled);
-    map.insert("slide_down".into(), StylusButtonAction::Disabled);
+    for slot in STYLUS_BUTTON_SLOTS {
+        map.insert(slot.into(), StylusButtonAction::Disabled);
+    }
     map
+}
+
+pub fn general_shortcut_specs() -> Vec<ShortcutKeySpec> {
+    vec![
+        key("esc", "Esc", 0, &[hid::ESC], false),
+        key("shift", "Shift", MOD_SHIFT, &[], true),
+        key("copy", "Copy", MOD_CTRL, &[hid::C], false),
+        key("paste", "Paste", MOD_CTRL, &[hid::V], false),
+        key("cut", "Cut", MOD_CTRL, &[hid::X], false),
+        key("save", "Save", MOD_CTRL, &[hid::S], false),
+        key("undo", "Undo", MOD_CTRL, &[hid::Z], false),
+        key("redo", "Redo", MOD_CTRL | MOD_SHIFT, &[hid::Z], false),
+        key("pen", "Pen", 0, &[hid::P], false),
+        key("eraser", "Eraser", 0, &[hid::E], false),
+    ]
+}
+
+fn resolve_general_shortcut(shortcut_id: &str) -> StylusButtonAction {
+    general_shortcut_specs()
+        .into_iter()
+        .find(|s| s.id == shortcut_id)
+        .map(|s| StylusButtonAction::Shortcut {
+            modifiers: s.modifiers,
+            hid_key_codes: s.hid_key_codes,
+            hold_mode: s.hold_mode,
+        })
+        .unwrap_or(StylusButtonAction::Disabled)
 }
 
 fn sanitize_stylus_action(action: StylusButtonAction, allow_app_shortcut: bool) -> StylusButtonAction {
     match action {
         StylusButtonAction::BarrelButton => StylusButtonAction::MouseButton { button: 2 },
         StylusButtonAction::EraserHold => StylusButtonAction::Disabled,
+        StylusButtonAction::GeneralShortcut { shortcut_id } => {
+            if !shortcut_id.trim().is_empty() {
+                StylusButtonAction::GeneralShortcut {
+                    shortcut_id: shortcut_id.trim().to_string(),
+                }
+            } else {
+                StylusButtonAction::Disabled
+            }
+        }
         StylusButtonAction::AppShortcut { shortcut_id } => {
             if allow_app_shortcut && !shortcut_id.trim().is_empty() {
                 StylusButtonAction::AppShortcut {
@@ -124,17 +160,22 @@ pub const MOD_WIN: u32 = 1 << 3;
 mod hid {
     pub const A: u32 = 0x04;
     pub const B: u32 = 0x05;
+    pub const C: u32 = 0x06;
+    pub const E: u32 = 0x08;
     pub const F: u32 = 0x09;
     pub const H: u32 = 0x0B;
     pub const K: u32 = 0x0E;
     pub const L: u32 = 0x0F;
     pub const O: u32 = 0x12;
+    pub const P: u32 = 0x13;
     pub const R: u32 = 0x15;
+    pub const S: u32 = 0x16;
     pub const T: u32 = 0x17;
     pub const V: u32 = 0x19;
     pub const W: u32 = 0x1A;
     pub const X: u32 = 0x1B;
     pub const Z: u32 = 0x1D;
+    pub const ESC: u32 = 0x29;
     pub const TAB: u32 = 0x2B;
     pub const SPACE: u32 = 0x2C;
     pub const BRACKET_LEFT: u32 = 0x2F;
@@ -251,27 +292,26 @@ impl ProfileManager {
             .and_then(|p| self.match_app(p, window_title.unwrap_or("")));
 
         let resolve_slot = |slot: &str| -> StylusButtonAction {
-            if let Some(ref prof) = matched {
-                if let Some(ov) = prof.stylus_buttons.get(slot) {
-                    return match ov {
-                        StylusButtonAction::AppShortcut { shortcut_id } => prof
-                            .shortcuts
-                            .iter()
-                            .find(|s| s.id == *shortcut_id)
-                            .map(|s| StylusButtonAction::Shortcut {
-                                modifiers: s.modifiers,
-                                hid_key_codes: s.hid_key_codes.clone(),
-                                hold_mode: s.hold_mode,
-                            })
-                            .unwrap_or(StylusButtonAction::Disabled),
-                        other => other.clone(),
-                    };
+            let raw = matched
+                .as_ref()
+                .and_then(|prof| prof.stylus_buttons.get(slot))
+                .or_else(|| globals.get(slot));
+            match raw {
+                Some(StylusButtonAction::GeneralShortcut { shortcut_id }) => {
+                    resolve_general_shortcut(shortcut_id)
                 }
+                Some(StylusButtonAction::AppShortcut { shortcut_id }) => matched
+                    .as_ref()
+                    .and_then(|prof| prof.shortcuts.iter().find(|s| s.id == *shortcut_id))
+                    .map(|s| StylusButtonAction::Shortcut {
+                        modifiers: s.modifiers,
+                        hid_key_codes: s.hid_key_codes.clone(),
+                        hold_mode: s.hold_mode,
+                    })
+                    .unwrap_or(StylusButtonAction::Disabled),
+                Some(other) => other.clone(),
+                None => StylusButtonAction::Disabled,
             }
-            globals
-                .get(slot)
-                .cloned()
-                .unwrap_or(StylusButtonAction::Disabled)
         };
 
         [
@@ -600,6 +640,23 @@ mod tests {
             sanitized,
             StylusButtonAction::AppShortcut {
                 shortcut_id: "ob_hand".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn default_global_buttons_are_all_disabled_and_general_shortcut_resolves() {
+        let globals = default_global_stylus_buttons();
+        assert_eq!(globals.len(), STYLUS_BUTTON_SLOTS.len());
+        assert!(globals.values().all(|v| *v == StylusButtonAction::Disabled));
+
+        let resolved = resolve_general_shortcut("undo");
+        assert_eq!(
+            resolved,
+            StylusButtonAction::Shortcut {
+                modifiers: MOD_CTRL,
+                hid_key_codes: vec![hid::Z],
+                hold_mode: false,
             }
         );
     }

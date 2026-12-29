@@ -183,8 +183,10 @@ export interface Messages {
   stylusGroupGestures: string;
   stylusSlots: Record<string, { title: string; hint: string }>;
   actionInheritGlobal: string;
+  actionGeneralShortcut: string;
   actionAppShortcut: string;
   noAppShortcutsAvailable: string;
+  generalShortcutLabels: Record<string, string>;
   actionShortcut: string;
   actionMouse: string;
   actionDisabled: string;
@@ -323,8 +325,21 @@ const EN: Messages = {
     slide_down: { title: "Slide Down", hint: "Xiaomi Focus Pen Pro" },
   },
   actionInheritGlobal: "Inherit Global",
+  actionGeneralShortcut: "General Shortcut",
   actionAppShortcut: "App Shortcut",
   noAppShortcutsAvailable: "Add shortcuts to this app above first",
+  generalShortcutLabels: {
+    esc: "Esc",
+    shift: "Shift (Hold)",
+    copy: "Copy",
+    paste: "Paste",
+    cut: "Cut",
+    save: "Save",
+    undo: "Undo",
+    redo: "Redo",
+    pen: "Pen",
+    eraser: "Eraser",
+  },
   actionShortcut: "Custom Shortcut",
   actionMouse: "Mouse Button",
   actionDisabled: "Disabled",
@@ -462,8 +477,21 @@ const ZH_CN: Messages = {
     slide_down: { title: "笔身下滑", hint: "小米焦点笔 Pro" },
   },
   actionInheritGlobal: "跟随全局",
+  actionGeneralShortcut: "通用快捷键",
   actionAppShortcut: "本应用已配置的快捷键",
   noAppShortcutsAvailable: "请先在上方为此应用添加快捷键",
+  generalShortcutLabels: {
+    esc: "Esc",
+    shift: "Shift（按住）",
+    copy: "复制",
+    paste: "粘贴",
+    cut: "剪切",
+    save: "保存",
+    undo: "撤销",
+    redo: "重做",
+    pen: "笔",
+    eraser: "橡皮",
+  },
   actionShortcut: "自定义快捷键",
   actionMouse: "鼠标按键",
   actionDisabled: "禁用",
@@ -601,8 +629,21 @@ const ZH_TW: Messages = {
     slide_down: { title: "筆身下滑", hint: "小米焦點筆 Pro" },
   },
   actionInheritGlobal: "跟隨全域",
+  actionGeneralShortcut: "通用快捷鍵",
   actionAppShortcut: "此應用已設定的快捷鍵",
   noAppShortcutsAvailable: "請先在上方為此應用新增快捷鍵",
+  generalShortcutLabels: {
+    esc: "Esc",
+    shift: "Shift（按住）",
+    copy: "複製",
+    paste: "貼上",
+    cut: "剪下",
+    save: "儲存",
+    undo: "復原",
+    redo: "重做",
+    pen: "筆",
+    eraser: "橡皮擦",
+  },
   actionShortcut: "自訂快捷鍵",
   actionMouse: "滑鼠按鍵",
   actionDisabled: "停用",
@@ -740,8 +781,21 @@ const JA: Messages = {
     slide_down: { title: "下スライド", hint: "Xiaomi Focus Pen Pro" },
   },
   actionInheritGlobal: "グローバルに従う",
+  actionGeneralShortcut: "汎用ショートカット",
   actionAppShortcut: "このアプリのショートカット",
   noAppShortcutsAvailable: "先に上のリストへショートカットを追加してください",
+  generalShortcutLabels: {
+    esc: "Esc",
+    shift: "Shift（長押し）",
+    copy: "コピー",
+    paste: "貼付",
+    cut: "切取",
+    save: "保存",
+    undo: "戻す",
+    redo: "やり直し",
+    pen: "ペン",
+    eraser: "消しゴム",
+  },
   actionShortcut: "カスタムショートカット",
   actionMouse: "マウスボタン",
   actionDisabled: "無効",
