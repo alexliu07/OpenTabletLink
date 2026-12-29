@@ -779,7 +779,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
       {/* Profiles List + Editor */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left: Global Stylus Card + App Profiles List */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 lg:col-span-4">
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 lg:col-span-4 xl:col-span-3">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
               <Keyboard className="h-4 w-4 text-indigo-400" />
@@ -883,7 +883,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
         </section>
 
         {/* Right: Global Stylus Editor OR Selected App Profile Editor */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 lg:col-span-8">
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 lg:col-span-8 xl:col-span-9">
           {selectedId === GLOBAL_STYLUS_SELECTION ? (
             <div className="space-y-4">
               <StylusButtonsEditor
