@@ -21,10 +21,16 @@ pub const MOD_WIN: u32 = 1 << 3;
 
 // Standard USB HID Usage IDs (Page 0x07)
 mod hid {
+    pub const A: u32 = 0x04;
     pub const B: u32 = 0x05;
     pub const F: u32 = 0x09;
+    pub const H: u32 = 0x0B;
+    pub const K: u32 = 0x0E;
     pub const L: u32 = 0x0F;
+    pub const O: u32 = 0x12;
     pub const R: u32 = 0x15;
+    pub const T: u32 = 0x17;
+    pub const V: u32 = 0x19;
     pub const W: u32 = 0x1A;
     pub const X: u32 = 0x1B;
     pub const Z: u32 = 0x1D;
@@ -33,6 +39,7 @@ mod hid {
     pub const BRACKET_LEFT: u32 = 0x2F;
     pub const BRACKET_RIGHT: u32 = 0x30;
     pub const F8: u32 = 0x41;
+    pub const DELETE: u32 = 0x4C;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -284,6 +291,25 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("kr_size_up", "Size +", 0, &[hid::BRACKET_RIGHT], false),
                 key("kr_size_down", "Size -", 0, &[hid::BRACKET_LEFT], false),
                 key("kr_pan", "Pan", 0, &[hid::SPACE], true),
+            ],
+        },
+        AppShortcutProfile {
+            id: "tpl_obsidian_excalidraw".into(),
+            name: "Obsidian Excalidraw".into(),
+            process_names: vec!["obsidian.exe".into()],
+            title_contains: None,
+            enabled: true,
+            is_template: true,
+            shortcuts: vec![
+                key("ob_select", "Select", 0, &[hid::V], false),
+                key("ob_hand", "Hand", 0, &[hid::H], false),
+                key("ob_arrow", "Arrow", 0, &[hid::A], false),
+                key("ob_line", "Line", 0, &[hid::L], false),
+                key("ob_rect", "Rect", 0, &[hid::R], false),
+                key("ob_ellipse", "Ellipse", 0, &[hid::O], false),
+                key("ob_text", "Text", 0, &[hid::T], false),
+                key("ob_laser", "Laser", 0, &[hid::K], false),
+                key("ob_delete", "Delete", 0, &[hid::DELETE], false),
             ],
         },
         AppShortcutProfile {
