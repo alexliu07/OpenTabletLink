@@ -65,9 +65,9 @@ impl InputInjector {
                 vmulti,
                 send_input,
                 stylus_actions: [
-                    StylusButtonAction::EraserHold,
-                    StylusButtonAction::BarrelButton,
-                    StylusButtonAction::EraserHold,
+                    StylusButtonAction::MouseButton { button: 2 },
+                    StylusButtonAction::Disabled,
+                    StylusButtonAction::Disabled,
                     StylusButtonAction::Disabled,
                     StylusButtonAction::Disabled,
                     StylusButtonAction::Disabled,
@@ -214,7 +214,7 @@ impl InputInjector {
                         new_mouse_buttons |= *button;
                     }
                 }
-                StylusButtonAction::Disabled => {}
+                StylusButtonAction::AppShortcut { .. } | StylusButtonAction::Disabled => {}
             }
         }
 

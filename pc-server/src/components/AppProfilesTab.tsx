@@ -74,12 +74,13 @@ function makeNewProfile(processName = ""): AppShortcutProfile {
   };
 }
 
-function defaultActionForKind(kind: StylusButtonAction["kind"]): StylusButtonAction {
+function defaultActionForKind(
+  kind: StylusButtonAction["kind"],
+  appShortcuts: ShortcutKeySpec[]
+): StylusButtonAction {
   switch (kind) {
-    case "barrel_button":
-      return { kind: "barrel_button" };
-    case "eraser_hold":
-      return { kind: "eraser_hold" };
+    case "app_shortcut":
+      return { kind: "app_shortcut", shortcut_id: appShortcuts[0]?.id ?? "" };
     case "shortcut":
       return { kind: "shortcut", modifiers: HID_MOD_CTRL, hid_key_codes: [0x1d], hold_mode: false };
     case "mouse_button":
@@ -94,6 +95,7 @@ interface StylusEditorProps {
   subtitle: string;
   bindings: Record<string, StylusButtonAction>;
   allowInherit: boolean;
+  appShortcuts?: ShortcutKeySpec[];
   recordingSlot: string | null;
   onStartRecordSlot: (slot: string | null) => void;
   onChangeSlot: (slot: StylusButtonSlot, action: StylusButtonAction | null) => void;
@@ -105,6 +107,7 @@ function StylusButtonsEditor({
   subtitle,
   bindings,
   allowInherit,
+  appShortcuts = [],
   recordingSlot,
   onStartRecordSlot,
   onChangeSlot,
@@ -123,7 +126,15 @@ function StylusButtonsEditor({
       <div className="space-y-2">
         {STYLUS_SLOTS.map((slot) => {
           const action = bindings[slot];
-          const selectVal = action ? action.kind : allowInherit ? "inherit" : "disabled";
+          const validKinds = allowInherit
+            ? ["app_shortcut", "shortcut", "mouse_button", "disabled"]
+            : ["shortcut", "mouse_button", "disabled"];
+          const selectVal =
+            action && validKinds.includes(action.kind)
+              ? action.kind
+              : allowInherit
+                ? "inherit"
+                : "disabled";
           const isRecording = recordingSlot === slot;
 
           return (
@@ -142,20 +153,53 @@ function StylusButtonsEditor({
                     if (v === "inherit") {
                       onChangeSlot(slot, null);
                     } else {
-                      onChangeSlot(slot, defaultActionForKind(v as StylusButtonAction["kind"]));
+                      onChangeSlot(
+                        slot,
+                        defaultActionForKind(v as StylusButtonAction["kind"], appShortcuts)
+                      );
                     }
                     if (isRecording) onStartRecordSlot(null);
                   }}
                   className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none"
                 >
                   {allowInherit && <option value="inherit">{t.actionInheritGlobal}</option>}
-                  <option value="barrel_button">{t.actionBarrel}</option>
-                  <option value="eraser_hold">{t.actionEraser}</option>
+                  {allowInherit && <option value="app_shortcut">{t.actionAppShortcut}</option>}
                   <option value="shortcut">{t.actionShortcut}</option>
                   <option value="mouse_button">{t.actionMouse}</option>
                   <option value="disabled">{t.actionDisabled}</option>
                 </select>
               </div>
+
+              {allowInherit && action?.kind === "app_shortcut" && (
+                <div className="mt-2.5 flex items-center gap-2 border-t border-slate-800/80 pt-2.5">
+                  {appShortcuts.length > 0 ? (
+                    <select
+                      value={
+                        appShortcuts.some((s) => s.id === action.shortcut_id)
+                          ? action.shortcut_id
+                          : appShortcuts[0].id
+                      }
+                      onChange={(e) =>
+                        onChangeSlot(slot, {
+                          kind: "app_shortcut",
+                          shortcut_id: e.target.value,
+                        })
+                      }
+                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+                    >
+                      {appShortcuts.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label} ({formatShortcutCombo(s.modifiers, s.hid_key_codes)})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-[11px] text-amber-300/80">
+                      {t.noAppShortcutsAvailable}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {action?.kind === "shortcut" && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2.5">
@@ -917,6 +961,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                   subtitle={t.perAppStylusSubtitle}
                   bindings={draft.stylus_buttons}
                   allowInherit={true}
+                  appShortcuts={draft.shortcuts}
                   recordingSlot={recordingStylusSlot}
                   onStartRecordSlot={(slot) => {
                     setRecordingIdx(null);

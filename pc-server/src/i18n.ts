@@ -181,8 +181,8 @@ export interface Messages {
   perAppStylusSubtitle: string;
   stylusSlots: Record<string, string>;
   actionInheritGlobal: string;
-  actionBarrel: string;
-  actionEraser: string;
+  actionAppShortcut: string;
+  noAppShortcutsAvailable: string;
   actionShortcut: string;
   actionMouse: string;
   actionDisabled: string;
@@ -319,9 +319,9 @@ const EN: Messages = {
     slide_down: "Slide Down Barrel (Focus Pen Pro)",
   },
   actionInheritGlobal: "Inherit Global",
-  actionBarrel: "Native Barrel / Right Click",
-  actionEraser: "Hold for Eraser",
-  actionShortcut: "Keyboard Shortcut",
+  actionAppShortcut: "App Shortcut",
+  noAppShortcutsAvailable: "Add shortcuts to this app above first",
+  actionShortcut: "Custom Shortcut",
   actionMouse: "Mouse Button",
   actionDisabled: "Disabled",
   mouseLeft: "Left Click",
@@ -456,8 +456,8 @@ const ZH_CN: Messages = {
     slide_down: "笔身下滑（小米焦点笔 Pro）",
   },
   actionInheritGlobal: "跟随全局",
-  actionBarrel: "原生侧键 / 右键",
-  actionEraser: "按住切换橡皮擦",
+  actionAppShortcut: "本应用已配置的快捷键",
+  noAppShortcutsAvailable: "请先在上方为此应用添加快捷键",
   actionShortcut: "自定义快捷键",
   actionMouse: "鼠标按键",
   actionDisabled: "禁用",
@@ -593,8 +593,8 @@ const ZH_TW: Messages = {
     slide_down: "筆身下滑（小米焦點筆 Pro）",
   },
   actionInheritGlobal: "跟隨全域",
-  actionBarrel: "原生側鍵 / 右鍵",
-  actionEraser: "按住切換橡皮擦",
+  actionAppShortcut: "此應用已設定的快捷鍵",
+  noAppShortcutsAvailable: "請先在上方為此應用新增快捷鍵",
   actionShortcut: "自訂快捷鍵",
   actionMouse: "滑鼠按鍵",
   actionDisabled: "停用",
@@ -730,9 +730,9 @@ const JA: Messages = {
     slide_down: "下スライド（Xiaomi Focus Pen Pro）",
   },
   actionInheritGlobal: "グローバルに従う",
-  actionBarrel: "ネイティブ側鍵 / 右クリック",
-  actionEraser: "押している間消しゴム",
-  actionShortcut: "キーボードショートカット",
+  actionAppShortcut: "このアプリのショートカット",
+  noAppShortcutsAvailable: "先に上のリストへショートカットを追加してください",
+  actionShortcut: "カスタムショートカット",
   actionMouse: "マウスボタン",
   actionDisabled: "無効",
   mouseLeft: "左クリック",

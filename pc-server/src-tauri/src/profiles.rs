@@ -26,10 +26,13 @@ pub const STYLUS_BUTTON_SLOTS: [&str; 7] = [
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StylusButtonAction {
-    /// Native Windows pen barrel button (typically right-click / context menu)
+    /// Legacy variants kept only for graceful deserialization of older config files
     BarrelButton,
-    /// Native Windows Ink hardware eraser while held
     EraserHold,
+    /// Reference a shortcut configured inside the current AppShortcutProfile
+    AppShortcut {
+        shortcut_id: String,
+    },
     /// Keyboard shortcut (supports modifier-only, combos, tap or hold)
     Shortcut {
         modifiers: u32,
@@ -46,9 +49,9 @@ pub enum StylusButtonAction {
 
 pub fn default_global_stylus_buttons() -> HashMap<String, StylusButtonAction> {
     let mut map = HashMap::new();
-    map.insert("primary_button".into(), StylusButtonAction::EraserHold);
-    map.insert("secondary_button".into(), StylusButtonAction::BarrelButton);
-    map.insert("tail_eraser".into(), StylusButtonAction::EraserHold);
+    map.insert("primary_button".into(), StylusButtonAction::MouseButton { button: 2 });
+    map.insert("secondary_button".into(), StylusButtonAction::Disabled);
+    map.insert("tail_eraser".into(), StylusButtonAction::Disabled);
     map.insert("double_tap".into(), StylusButtonAction::Disabled);
     map.insert("pinch".into(), StylusButtonAction::Disabled);
     map.insert("slide_up".into(), StylusButtonAction::Disabled);
@@ -56,8 +59,19 @@ pub fn default_global_stylus_buttons() -> HashMap<String, StylusButtonAction> {
     map
 }
 
-fn sanitize_stylus_action(action: StylusButtonAction) -> StylusButtonAction {
+fn sanitize_stylus_action(action: StylusButtonAction, allow_app_shortcut: bool) -> StylusButtonAction {
     match action {
+        StylusButtonAction::BarrelButton => StylusButtonAction::MouseButton { button: 2 },
+        StylusButtonAction::EraserHold => StylusButtonAction::Disabled,
+        StylusButtonAction::AppShortcut { shortcut_id } => {
+            if allow_app_shortcut && !shortcut_id.trim().is_empty() {
+                StylusButtonAction::AppShortcut {
+                    shortcut_id: shortcut_id.trim().to_string(),
+                }
+            } else {
+                StylusButtonAction::Disabled
+            }
+        }
         StylusButtonAction::Shortcut {
             modifiers,
             mut hid_key_codes,
@@ -77,7 +91,7 @@ fn sanitize_stylus_action(action: StylusButtonAction) -> StylusButtonAction {
             };
             StylusButtonAction::MouseButton { button: clean }
         }
-        other => other,
+        StylusButtonAction::Disabled => StylusButtonAction::Disabled,
     }
 }
 
@@ -90,9 +104,10 @@ fn sanitize_stylus_map(
     } else {
         HashMap::new()
     };
+    let allow_app_shortcut = !fill_defaults;
     for (k, v) in raw {
         if STYLUS_BUTTON_SLOTS.contains(&k.as_str()) {
-            out.insert(k, sanitize_stylus_action(v));
+            out.insert(k, sanitize_stylus_action(v, allow_app_shortcut));
         }
     }
     out
@@ -238,7 +253,19 @@ impl ProfileManager {
         let resolve_slot = |slot: &str| -> StylusButtonAction {
             if let Some(ref prof) = matched {
                 if let Some(ov) = prof.stylus_buttons.get(slot) {
-                    return ov.clone();
+                    return match ov {
+                        StylusButtonAction::AppShortcut { shortcut_id } => prof
+                            .shortcuts
+                            .iter()
+                            .find(|s| s.id == *shortcut_id)
+                            .map(|s| StylusButtonAction::Shortcut {
+                                modifiers: s.modifiers,
+                                hid_key_codes: s.hid_key_codes.clone(),
+                                hold_mode: s.hold_mode,
+                            })
+                            .unwrap_or(StylusButtonAction::Disabled),
+                        other => other.clone(),
+                    };
                 }
             }
             globals
@@ -547,5 +574,33 @@ mod tests {
 
         let m2 = match_profile_in_slice(&list, "chrome.exe", "GitHub - Google Chrome");
         assert_eq!(m2.map(|p| p.id.as_str()), Some("tpl_browser"));
+    }
+
+    #[test]
+    fn app_shortcut_stylus_binding_resolves_to_profile_key() {
+        let mut prof = default_template_profiles()
+            .into_iter()
+            .find(|p| p.id == "tpl_obsidian_excalidraw")
+            .unwrap();
+        prof.stylus_buttons.insert(
+            "double_tap".into(),
+            StylusButtonAction::AppShortcut {
+                shortcut_id: "ob_hand".into(),
+            },
+        );
+        let target = prof.shortcuts.iter().find(|s| s.id == "ob_hand").unwrap();
+        assert_eq!(target.hid_key_codes, vec![hid::H]);
+        let sanitized = sanitize_stylus_action(
+            StylusButtonAction::AppShortcut {
+                shortcut_id: "ob_hand".into(),
+            },
+            true,
+        );
+        assert_eq!(
+            sanitized,
+            StylusButtonAction::AppShortcut {
+                shortcut_id: "ob_hand".into(),
+            }
+        );
     }
 }

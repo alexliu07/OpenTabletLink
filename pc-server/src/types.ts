@@ -62,8 +62,7 @@ export type StylusButtonSlot =
   | "slide_down";
 
 export type StylusButtonAction =
-  | { kind: "barrel_button" }
-  | { kind: "eraser_hold" }
+  | { kind: "app_shortcut"; shortcut_id: string }
   | {
       kind: "shortcut";
       modifiers: number;
