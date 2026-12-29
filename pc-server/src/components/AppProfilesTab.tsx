@@ -4,6 +4,12 @@ import {
   AppWindow,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  CircleDot,
+  Eraser,
+  Fingerprint,
+  Hand,
   Keyboard,
   PenTool,
   Plus,
@@ -29,15 +35,62 @@ import type {
   StylusButtonSlot,
 } from "../types";
 
-const STYLUS_SLOTS: StylusButtonSlot[] = [
+const PHYSICAL_STYLUS_SLOTS: StylusButtonSlot[] = [
   "primary_button",
   "secondary_button",
   "tail_eraser",
+];
+
+const GESTURE_STYLUS_SLOTS: StylusButtonSlot[] = [
   "double_tap",
   "pinch",
   "slide_up",
   "slide_down",
 ];
+
+const STYLUS_SLOTS: StylusButtonSlot[] = [
+  ...PHYSICAL_STYLUS_SLOTS,
+  ...GESTURE_STYLUS_SLOTS,
+];
+
+function slotIcon(slot: StylusButtonSlot) {
+  switch (slot) {
+    case "primary_button":
+    case "secondary_button":
+      return CircleDot;
+    case "tail_eraser":
+      return Eraser;
+    case "double_tap":
+      return Fingerprint;
+    case "pinch":
+      return Hand;
+    case "slide_up":
+      return ChevronUp;
+    case "slide_down":
+      return ChevronDown;
+  }
+}
+
+function summarizeStylusAction(
+  action: StylusButtonAction | undefined,
+  appShortcuts: ShortcutKeySpec[],
+  t: Messages
+): string {
+  if (!action || action.kind === "disabled") return t.actionDisabled;
+  if (action.kind === "mouse_button") {
+    return action.button === 1 ? t.mouseLeft : action.button === 4 ? t.mouseMiddle : t.mouseRight;
+  }
+  if (action.kind === "shortcut") {
+    return formatShortcutCombo(action.modifiers, action.hid_key_codes);
+  }
+  if (action.kind === "app_shortcut") {
+    const found = appShortcuts.find((s) => s.id === action.shortcut_id);
+    return found
+      ? `${found.label} (${formatShortcutCombo(found.modifiers, found.hid_key_codes)})`
+      : t.actionDisabled;
+  }
+  return t.actionDisabled;
+}
 
 const GLOBAL_STYLUS_SELECTION = "__global_stylus__";
 
@@ -94,6 +147,7 @@ interface StylusEditorProps {
   title: string;
   subtitle: string;
   bindings: Record<string, StylusButtonAction>;
+  globalBindings?: Record<string, StylusButtonAction>;
   allowInherit: boolean;
   appShortcuts?: ShortcutKeySpec[];
   recordingSlot: string | null;
@@ -106,6 +160,7 @@ function StylusButtonsEditor({
   title,
   subtitle,
   bindings,
+  globalBindings = {},
   allowInherit,
   appShortcuts = [],
   recordingSlot,
@@ -113,8 +168,240 @@ function StylusButtonsEditor({
   onChangeSlot,
   t,
 }: StylusEditorProps) {
+  const groups: { key: string; heading: string; slots: StylusButtonSlot[]; accent: string }[] = [
+    {
+      key: "gestures",
+      heading: t.stylusGroupGestures,
+      slots: GESTURE_STYLUS_SLOTS,
+      accent: "text-cyan-400",
+    },
+    {
+      key: "physical",
+      heading: t.stylusGroupPhysical,
+      slots: PHYSICAL_STYLUS_SLOTS,
+      accent: "text-indigo-400",
+    },
+  ];
+
+  const renderSlotCard = (slot: StylusButtonSlot, iconAccent: string) => {
+    const action = bindings[slot];
+    const validKinds = allowInherit
+      ? ["app_shortcut", "shortcut", "mouse_button", "disabled"]
+      : ["shortcut", "mouse_button", "disabled"];
+    const selectVal =
+      action && validKinds.includes(action.kind)
+        ? action.kind
+        : allowInherit
+          ? "inherit"
+          : "disabled";
+    const isRecording = recordingSlot === slot;
+    const isDisabled = selectVal === "disabled";
+    const isInherited = selectVal === "inherit";
+    const isConfigured = !isDisabled && !isInherited;
+    const SlotIcon = slotIcon(slot);
+    const meta = t.stylusSlots[slot] ?? { title: slot, hint: "" };
+
+    const statusBadge = isInherited
+      ? `${t.actionInheritGlobal} → ${summarizeStylusAction(globalBindings[slot], [], t)}`
+      : summarizeStylusAction(action, appShortcuts, t);
+
+    return (
+      <div
+        key={slot}
+        className={`rounded-xl border border-l-4 p-3 transition ${
+          isConfigured
+            ? "border-slate-700/90 border-l-indigo-400 bg-slate-950/90"
+            : isInherited
+              ? "border-slate-800/90 border-l-slate-600 bg-slate-950/60"
+              : "border-slate-800/60 border-l-slate-800 bg-slate-950/35 opacity-65 hover:opacity-95"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                isConfigured ? "bg-indigo-500/15" : "bg-slate-900"
+              }`}
+            >
+              <SlotIcon className={`h-4 w-4 ${isConfigured ? iconAccent : "text-slate-500"}`} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-slate-100">{meta.title}</span>
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+                    isConfigured
+                      ? "bg-indigo-500/20 text-indigo-200"
+                      : "bg-slate-800/80 text-slate-400"
+                  }`}
+                >
+                  {statusBadge}
+                </span>
+              </div>
+              {meta.hint && (
+                <div className="mt-0.5 text-[11px] text-slate-500">{meta.hint}</div>
+              )}
+            </div>
+          </div>
+
+          <select
+            value={selectVal}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "inherit") {
+                onChangeSlot(slot, null);
+              } else {
+                onChangeSlot(
+                  slot,
+                  defaultActionForKind(v as StylusButtonAction["kind"], appShortcuts)
+                );
+              }
+              if (isRecording) onStartRecordSlot(null);
+            }}
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none"
+          >
+            {allowInherit && <option value="inherit">{t.actionInheritGlobal}</option>}
+            {allowInherit && <option value="app_shortcut">{t.actionAppShortcut}</option>}
+            <option value="shortcut">{t.actionShortcut}</option>
+            <option value="mouse_button">{t.actionMouse}</option>
+            <option value="disabled">{t.actionDisabled}</option>
+          </select>
+        </div>
+
+        {allowInherit && action?.kind === "app_shortcut" && (
+          <div className="mt-2.5 flex items-center gap-2 border-t border-slate-800/80 pt-2.5">
+            {appShortcuts.length > 0 ? (
+              <select
+                value={
+                  appShortcuts.some((s) => s.id === action.shortcut_id)
+                    ? action.shortcut_id
+                    : appShortcuts[0].id
+                }
+                onChange={(e) =>
+                  onChangeSlot(slot, {
+                    kind: "app_shortcut",
+                    shortcut_id: e.target.value,
+                  })
+                }
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+              >
+                {appShortcuts.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label} ({formatShortcutCombo(s.modifiers, s.hid_key_codes)})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="text-[11px] text-amber-300/80">
+                {t.noAppShortcutsAvailable}
+              </span>
+            )}
+          </div>
+        )}
+
+        {action?.kind === "shortcut" && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2.5">
+            <div className="flex items-center gap-1">
+              {[
+                { mask: HID_MOD_CTRL, name: "Ctrl" },
+                { mask: HID_MOD_SHIFT, name: "Shift" },
+                { mask: HID_MOD_ALT, name: "Alt" },
+                { mask: HID_MOD_WIN, name: "Win" },
+              ].map((m) => {
+                const on = (action.modifiers & m.mask) !== 0;
+                return (
+                  <button
+                    key={m.name}
+                    type="button"
+                    onClick={() =>
+                      onChangeSlot(slot, {
+                        ...action,
+                        modifiers: on
+                          ? action.modifiers & ~m.mask
+                          : action.modifiers | m.mask,
+                      })
+                    }
+                    className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition ${
+                      on
+                        ? "bg-indigo-500/30 text-indigo-200 ring-1 ring-indigo-400/50"
+                        : "bg-slate-900 text-slate-500 hover:text-slate-300"
+                    }`}
+                  >
+                    {m.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            <select
+              value={action.hid_key_codes[0] ?? 0}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                onChangeSlot(slot, {
+                  ...action,
+                  hid_key_codes: val > 0 ? [val] : [],
+                });
+              }}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+            >
+              <option value={0}>{t.noMainKey}</option>
+              {HID_KEY_OPTIONS.map((k) => (
+                <option key={k.usage} value={k.usage}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => onStartRecordSlot(isRecording ? null : slot)}
+              className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                isRecording
+                  ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              {isRecording ? t.pressKeyNow : t.recordKey}
+            </button>
+
+            <label className="ml-auto flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
+              <input
+                type="checkbox"
+                checked={action.hold_mode}
+                onChange={(e) =>
+                  onChangeSlot(slot, { ...action, hold_mode: e.target.checked })
+                }
+                className="h-3.5 w-3.5 accent-indigo-500"
+              />
+              {t.holdModeLabel}
+            </label>
+          </div>
+        )}
+
+        {action?.kind === "mouse_button" && (
+          <div className="mt-2.5 flex items-center gap-2 border-t border-slate-800/80 pt-2.5">
+            <select
+              value={action.button}
+              onChange={(e) =>
+                onChangeSlot(slot, {
+                  kind: "mouse_button",
+                  button: Number(e.target.value),
+                })
+              }
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+            >
+              <option value={1}>{t.mouseLeft}</option>
+              <option value={2}>{t.mouseRight}</option>
+              <option value={4}>{t.mouseMiddle}</option>
+            </select>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div>
         <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-300">
           <PenTool className="h-3.5 w-3.5 text-indigo-400" />
@@ -123,189 +410,15 @@ function StylusButtonsEditor({
         <p className="mt-0.5 text-[11px] text-slate-400">{subtitle}</p>
       </div>
 
-      <div className="space-y-2">
-        {STYLUS_SLOTS.map((slot) => {
-          const action = bindings[slot];
-          const validKinds = allowInherit
-            ? ["app_shortcut", "shortcut", "mouse_button", "disabled"]
-            : ["shortcut", "mouse_button", "disabled"];
-          const selectVal =
-            action && validKinds.includes(action.kind)
-              ? action.kind
-              : allowInherit
-                ? "inherit"
-                : "disabled";
-          const isRecording = recordingSlot === slot;
-
-          return (
-            <div
-              key={slot}
-              className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-200">
-                  {t.stylusSlots[slot] ?? slot}
-                </span>
-                <select
-                  value={selectVal}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v === "inherit") {
-                      onChangeSlot(slot, null);
-                    } else {
-                      onChangeSlot(
-                        slot,
-                        defaultActionForKind(v as StylusButtonAction["kind"], appShortcuts)
-                      );
-                    }
-                    if (isRecording) onStartRecordSlot(null);
-                  }}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none"
-                >
-                  {allowInherit && <option value="inherit">{t.actionInheritGlobal}</option>}
-                  {allowInherit && <option value="app_shortcut">{t.actionAppShortcut}</option>}
-                  <option value="shortcut">{t.actionShortcut}</option>
-                  <option value="mouse_button">{t.actionMouse}</option>
-                  <option value="disabled">{t.actionDisabled}</option>
-                </select>
-              </div>
-
-              {allowInherit && action?.kind === "app_shortcut" && (
-                <div className="mt-2.5 flex items-center gap-2 border-t border-slate-800/80 pt-2.5">
-                  {appShortcuts.length > 0 ? (
-                    <select
-                      value={
-                        appShortcuts.some((s) => s.id === action.shortcut_id)
-                          ? action.shortcut_id
-                          : appShortcuts[0].id
-                      }
-                      onChange={(e) =>
-                        onChangeSlot(slot, {
-                          kind: "app_shortcut",
-                          shortcut_id: e.target.value,
-                        })
-                      }
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
-                    >
-                      {appShortcuts.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.label} ({formatShortcutCombo(s.modifiers, s.hid_key_codes)})
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="text-[11px] text-amber-300/80">
-                      {t.noAppShortcutsAvailable}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {action?.kind === "shortcut" && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2.5">
-                  <div className="flex items-center gap-1">
-                    {[
-                      { mask: HID_MOD_CTRL, name: "Ctrl" },
-                      { mask: HID_MOD_SHIFT, name: "Shift" },
-                      { mask: HID_MOD_ALT, name: "Alt" },
-                      { mask: HID_MOD_WIN, name: "Win" },
-                    ].map((m) => {
-                      const on = (action.modifiers & m.mask) !== 0;
-                      return (
-                        <button
-                          key={m.name}
-                          type="button"
-                          onClick={() =>
-                            onChangeSlot(slot, {
-                              ...action,
-                              modifiers: on
-                                ? action.modifiers & ~m.mask
-                                : action.modifiers | m.mask,
-                            })
-                          }
-                          className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition ${
-                            on
-                              ? "bg-indigo-500/30 text-indigo-200 ring-1 ring-indigo-400/50"
-                              : "bg-slate-900 text-slate-500 hover:text-slate-300"
-                          }`}
-                        >
-                          {m.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <select
-                    value={action.hid_key_codes[0] ?? 0}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      onChangeSlot(slot, {
-                        ...action,
-                        hid_key_codes: val > 0 ? [val] : [],
-                      });
-                    }}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
-                  >
-                    <option value={0}>{t.noMainKey}</option>
-                    {HID_KEY_OPTIONS.map((k) => (
-                      <option key={k.usage} value={k.usage}>
-                        {k.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="button"
-                    onClick={() => onStartRecordSlot(isRecording ? null : slot)}
-                    className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
-                      isRecording
-                        ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400"
-                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                    }`}
-                  >
-                    {isRecording ? t.pressKeyNow : t.recordKey}
-                  </button>
-
-                  <label className="ml-auto flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={action.hold_mode}
-                      onChange={(e) =>
-                        onChangeSlot(slot, { ...action, hold_mode: e.target.checked })
-                      }
-                      className="h-3.5 w-3.5 accent-indigo-500"
-                    />
-                    {t.holdModeLabel}
-                  </label>
-
-                  <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-indigo-300">
-                    {formatShortcutCombo(action.modifiers, action.hid_key_codes)}
-                  </span>
-                </div>
-              )}
-
-              {action?.kind === "mouse_button" && (
-                <div className="mt-2.5 flex items-center gap-2 border-t border-slate-800/80 pt-2.5">
-                  <select
-                    value={action.button}
-                    onChange={(e) =>
-                      onChangeSlot(slot, {
-                        kind: "mouse_button",
-                        button: Number(e.target.value),
-                      })
-                    }
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
-                  >
-                    <option value={1}>{t.mouseLeft}</option>
-                    <option value={2}>{t.mouseRight}</option>
-                    <option value={4}>{t.mouseMiddle}</option>
-                  </select>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {groups.map((grp) => (
+        <div key={grp.key} className="space-y-2">
+          <div className="flex items-center gap-2 pt-1">
+            <span className="text-[11px] font-semibold text-slate-400">{grp.heading}</span>
+            <div className="h-px flex-1 bg-slate-800/80" />
+          </div>
+          {grp.slots.map((slot) => renderSlotCard(slot, grp.accent))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -960,6 +1073,7 @@ export function AppProfilesTab({ status, t, onStatusUpdated, showToast }: Props)
                   title={t.perAppStylusTitle}
                   subtitle={t.perAppStylusSubtitle}
                   bindings={draft.stylus_buttons}
+                  globalBindings={status.global_stylus_buttons}
                   allowInherit={true}
                   appShortcuts={draft.shortcuts}
                   recordingSlot={recordingStylusSlot}

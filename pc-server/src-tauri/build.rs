@@ -5,6 +5,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let proto_path = "../../proto/vt_protocol.proto";
     println!("cargo:rerun-if-changed={proto_path}");
+    println!("cargo:rerun-if-changed=../dist");
+    println!("cargo:rerun-if-changed=../dist/index.html");
 
     tonic_build::configure()
         .build_server(true)
