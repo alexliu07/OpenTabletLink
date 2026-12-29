@@ -40,9 +40,12 @@ mod imp {
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationFocusChangedEventHandler,
-        IUIAutomationFocusChangedEventHandler_Impl, IUIAutomationTextPattern2,
-        IUIAutomationValuePattern, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId,
-        UIA_EditControlTypeId, UIA_TextEditPatternId, UIA_TextPattern2Id, UIA_ValuePatternId,
+        IUIAutomationFocusChangedEventHandler_Impl, IUIAutomationTextPattern,
+        IUIAutomationTextPattern2, IUIAutomationValuePattern, UIA_ComboBoxControlTypeId,
+        UIA_CustomControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+        UIA_GroupControlTypeId, UIA_IsReadOnlyAttributeId, UIA_PaneControlTypeId,
+        UIA_TextControlTypeId, UIA_TextEditPatternId, UIA_TextPattern2Id, UIA_TextPatternId,
+        UIA_ValuePatternId,
     };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -341,8 +344,12 @@ mod imp {
                 }
                 preview_mode.store(false, Ordering::Relaxed);
 
-                // Inspect focused UIA element
-                let inspected = inspect_focused_input(&automation, fg_tid);
+                // Inspect focused UIA element (with one short retry for lazy Electron/Chromium a11y trees)
+                let mut inspected = inspect_focused_input(&automation, fg_tid);
+                if inspected.is_none() && matches!(trigger, InspectTrigger::StylusTap { .. }) {
+                    thread::sleep(Duration::from_millis(160));
+                    inspected = inspect_focused_input(&automation, fg_tid);
+                }
 
                 match inspected {
                     Some(info) => {
@@ -410,14 +417,57 @@ mod imp {
         automation: &IUIAutomation,
         fg_tid: u32,
     ) -> Option<FocusedInputInfo> {
-        let elem = automation.GetFocusedElement().ok()?;
+        let focused = automation.GetFocusedElement().ok()?;
+        let win32_caret = query_win32_caret_rect(fg_tid);
 
+        // Check the focused element itself first; if focus landed on an inner <p>/<span>/Group
+        // inside a rich text editor (e.g. QQ NT CKEditor / contenteditable), walk up 1..3 ancestors.
+        let walker = automation.ControlViewWalker().ok();
+        let mut current = focused.clone();
+        for depth in 0..=3 {
+            if let Some(info) = evaluate_uia_element(&current, win32_caret, depth == 0) {
+                return Some(info);
+            }
+            if depth == 3 {
+                break;
+            }
+            let Some(ref w) = walker else {
+                break;
+            };
+            match w.GetParentElement(&current) {
+                Ok(parent) => current = parent,
+                Err(_) => break,
+            }
+        }
+
+        // Fallback: if focused element wasn't recognized but Win32 reports an active blinking caret
+        if win32_caret.is_some() {
+            let element_rect = focused.CurrentBoundingRectangle().unwrap_or_default();
+            return Some(FocusedInputInfo {
+                element_rect,
+                caret_rect: win32_caret,
+                is_password: false,
+            });
+        }
+
+        None
+    }
+
+    unsafe fn evaluate_uia_element(
+        elem: &IUIAutomationElement,
+        win32_caret: Option<RECT>,
+        is_direct_focus: bool,
+    ) -> Option<FocusedInputInfo> {
         let enabled = elem.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
+        if !enabled {
+            return None;
+        }
         let focusable = elem
             .CurrentIsKeyboardFocusable()
             .map(|b| b.as_bool())
             .unwrap_or(false);
-        if !enabled || !focusable {
+        if is_direct_focus && !focusable {
+            // Still allow ancestor check (inner <p> nodes inside contenteditable may report focusable=false)
             return None;
         }
 
@@ -426,6 +476,15 @@ mod imp {
             .CurrentIsPassword()
             .map(|b| b.as_bool())
             .unwrap_or(false);
+
+        let aria_role = elem
+            .CurrentAriaRole()
+            .map(|b| b.to_string().to_ascii_lowercase())
+            .unwrap_or_default();
+        let class_name = elem
+            .CurrentClassName()
+            .map(|b| b.to_string().to_ascii_lowercase())
+            .unwrap_or_default();
 
         // Query ValuePattern read-only status when available
         let value_read_only: Option<bool> = elem
@@ -436,36 +495,81 @@ mod imp {
             .map(|b| b.as_bool());
 
         let has_text_edit = elem.GetCurrentPattern(UIA_TextEditPatternId).is_ok();
-        let win32_caret = query_win32_caret_rect(fg_tid);
+        let text_read_only = query_text_pattern_read_only(elem);
+        let uia_caret = query_uia_caret_rect(elem);
 
-        let is_editable = if control_type == UIA_EditControlTypeId {
-            value_read_only != Some(true)
+        let is_rich_editor_class = class_name.contains("ck-editor__editable")
+            || class_name.contains("ql-editor")
+            || class_name.contains("prosemirror")
+            || class_name.contains("cm-content")
+            || class_name.contains("editor-input");
+
+        let is_textbox_role =
+            aria_role == "textbox" || aria_role == "searchbox" || aria_role == "spinbutton";
+
+        let explicitly_read_only = value_read_only == Some(true) || text_read_only == Some(true);
+
+        let is_editable = if explicitly_read_only {
+            false
+        } else if control_type == UIA_EditControlTypeId || is_textbox_role || is_rich_editor_class {
+            true
         } else if control_type == UIA_DocumentControlTypeId {
             // Distinguish editable editors (Obsidian / Word / contenteditable / Notepad)
             // from read-only web pages and PDFs.
-            match value_read_only {
-                Some(false) => true,
-                Some(true) => false,
-                None => has_text_edit || win32_caret.is_some(),
-            }
+            value_read_only == Some(false)
+                || text_read_only == Some(false)
+                || has_text_edit
+                || win32_caret.is_some()
+        } else if control_type == UIA_GroupControlTypeId
+            || control_type == UIA_CustomControlTypeId
+            || control_type == UIA_PaneControlTypeId
+            || control_type == UIA_TextControlTypeId
+        {
+            // Electron/Chromium `contenteditable="true"` divs (such as QQ NT's chat box)
+            // are often exposed as Group/Custom/Pane with TextEditPattern, writable TextPattern,
+            // or an active UIA caret range.
+            has_text_edit
+                || text_read_only == Some(false)
+                || value_read_only == Some(false)
+                || (is_direct_focus && uia_caret.is_some())
         } else if control_type == UIA_ComboBoxControlTypeId {
             value_read_only == Some(false)
         } else {
-            win32_caret.is_some()
+            false
         };
 
         if !is_editable {
+            if is_direct_focus {
+                tracing::debug!(
+                    control_type = control_type.0,
+                    aria_role = %aria_role,
+                    class_name = %class_name,
+                    ?value_read_only,
+                    ?text_read_only,
+                    has_text_edit,
+                    has_uia_caret = uia_caret.is_some(),
+                    "handwriting_watch: focused element not classified as editable"
+                );
+            }
             return None;
         }
 
         let element_rect = elem.CurrentBoundingRectangle().unwrap_or_default();
-        let caret_rect = win32_caret.or_else(|| query_uia_caret_rect(&elem));
+        let caret_rect = win32_caret.or(uia_caret);
 
         Some(FocusedInputInfo {
             element_rect,
             caret_rect,
             is_password,
         })
+    }
+
+    unsafe fn query_text_pattern_read_only(elem: &IUIAutomationElement) -> Option<bool> {
+        let unk = elem.GetCurrentPattern(UIA_TextPatternId).ok()?;
+        let tp: IUIAutomationTextPattern = unk.cast().ok()?;
+        let range = tp.DocumentRange().ok()?;
+        let var = range.GetAttributeValue(UIA_IsReadOnlyAttributeId).ok()?;
+        bool::try_from(&var).ok()
     }
 
     unsafe fn query_win32_caret_rect(fg_tid: u32) -> Option<RECT> {
