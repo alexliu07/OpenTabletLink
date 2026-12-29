@@ -6,7 +6,6 @@
 //! process and filters out transient shell surfaces (taskbar, Alt+Tab, Start menu, self).
 
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

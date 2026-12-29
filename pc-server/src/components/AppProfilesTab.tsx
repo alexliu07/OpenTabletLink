@@ -56,11 +56,7 @@ function makeNewProfile(processName = ""): AppShortcutProfile {
     title_contains: null,
     enabled: true,
     is_template: false,
-    shortcuts: [
-      { id: "k_undo", label: "Undo", modifiers: HID_MOD_CTRL, hid_key_codes: [0x1d], hold_mode: false },
-      { id: "k_redo", label: "Redo", modifiers: HID_MOD_CTRL | HID_MOD_SHIFT, hid_key_codes: [0x1d], hold_mode: false },
-      { id: "k_save", label: "Save", modifiers: HID_MOD_CTRL, hid_key_codes: [0x16], hold_mode: false },
-    ],
+    shortcuts: [],
   };
 }
 

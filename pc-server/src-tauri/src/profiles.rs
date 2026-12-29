@@ -22,19 +22,12 @@ pub const MOD_WIN: u32 = 1 << 3;
 // Standard USB HID Usage IDs (Page 0x07)
 mod hid {
     pub const B: u32 = 0x05;
-    pub const C: u32 = 0x06;
-    pub const E: u32 = 0x08;
     pub const F: u32 = 0x09;
     pub const L: u32 = 0x0F;
-    pub const P: u32 = 0x13;
     pub const R: u32 = 0x15;
-    pub const S: u32 = 0x16;
-    pub const V: u32 = 0x19;
     pub const W: u32 = 0x1A;
     pub const X: u32 = 0x1B;
-    pub const Y: u32 = 0x1C;
     pub const Z: u32 = 0x1D;
-    pub const ESC: u32 = 0x29;
     pub const TAB: u32 = 0x2B;
     pub const SPACE: u32 = 0x2C;
     pub const BRACKET_LEFT: u32 = 0x2F;
@@ -242,7 +235,8 @@ fn key(id: &str, label: &str, modifiers: u32, keys: &[u32], hold_mode: bool) -> 
     }
 }
 
-/// Pre-seeded editable application templates ready for customization.
+/// Pre-seeded editable application templates containing only app-specific shortcuts
+/// (universal keys like Esc/Shift/Copy/Paste/Cut/Save/Undo/Redo/Pen/Eraser are omitted).
 pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
     vec![
         AppShortcutProfile {
@@ -253,16 +247,12 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             enabled: true,
             is_template: true,
             shortcuts: vec![
-                key("ps_undo", "Undo", MOD_CTRL, &[hid::Z], false),
-                key("ps_redo", "Redo", MOD_CTRL | MOD_SHIFT, &[hid::Z], false),
                 key("ps_brush", "Brush", 0, &[hid::B], false),
-                key("ps_eraser", "Eraser", 0, &[hid::E], false),
                 key("ps_eyedrop", "Eyedrop", MOD_ALT, &[], true),
                 key("ps_pan", "Pan", 0, &[hid::SPACE], true),
                 key("ps_size_up", "Size +", 0, &[hid::BRACKET_RIGHT], false),
                 key("ps_size_down", "Size -", 0, &[hid::BRACKET_LEFT], false),
                 key("ps_lasso", "Lasso", 0, &[hid::L], false),
-                key("ps_save", "Save", MOD_CTRL, &[hid::S], false),
             ],
         },
         AppShortcutProfile {
@@ -273,16 +263,11 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             enabled: true,
             is_template: true,
             shortcuts: vec![
-                key("csp_undo", "Undo", MOD_CTRL, &[hid::Z], false),
-                key("csp_redo", "Redo", MOD_CTRL, &[hid::Y], false),
-                key("csp_pen", "Pen", 0, &[hid::P], false),
-                key("csp_eraser", "Eraser", 0, &[hid::E], false),
                 key("csp_brush", "Brush", 0, &[hid::B], false),
                 key("csp_eyedrop", "Eyedrop", MOD_ALT, &[], true),
                 key("csp_size_up", "Size +", 0, &[hid::BRACKET_RIGHT], false),
                 key("csp_size_down", "Size -", 0, &[hid::BRACKET_LEFT], false),
                 key("csp_pan", "Pan", 0, &[hid::SPACE], true),
-                key("csp_save", "Save", MOD_CTRL, &[hid::S], false),
             ],
         },
         AppShortcutProfile {
@@ -293,16 +278,12 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             enabled: true,
             is_template: true,
             shortcuts: vec![
-                key("kr_undo", "Undo", MOD_CTRL, &[hid::Z], false),
-                key("kr_redo", "Redo", MOD_CTRL | MOD_SHIFT, &[hid::Z], false),
                 key("kr_brush", "Brush", 0, &[hid::B], false),
-                key("kr_eraser", "Eraser", 0, &[hid::E], false),
                 key("kr_fill", "Fill", 0, &[hid::F], false),
                 key("kr_eyedrop", "Eyedrop", MOD_CTRL, &[], true),
                 key("kr_size_up", "Size +", 0, &[hid::BRACKET_RIGHT], false),
                 key("kr_size_down", "Size -", 0, &[hid::BRACKET_LEFT], false),
                 key("kr_pan", "Pan", 0, &[hid::SPACE], true),
-                key("kr_save", "Save", MOD_CTRL, &[hid::S], false),
             ],
         },
         AppShortcutProfile {
@@ -316,16 +297,7 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             title_contains: None,
             enabled: true,
             is_template: true,
-            shortcuts: vec![
-                key("on_esc", "Esc", 0, &[hid::ESC], false),
-                key("on_shift", "Shift", MOD_SHIFT, &[], true),
-                key("on_copy", "Copy", MOD_CTRL, &[hid::C], false),
-                key("on_paste", "Paste", MOD_CTRL, &[hid::V], false),
-                key("on_cut", "Cut", MOD_CTRL, &[hid::X], false),
-                key("on_save", "Save", MOD_CTRL, &[hid::S], false),
-                key("on_undo", "Undo", MOD_CTRL, &[hid::Z], false),
-                key("on_redo", "Redo", MOD_CTRL, &[hid::Y], false),
-            ],
+            shortcuts: vec![],
         },
         AppShortcutProfile {
             id: "tpl_osu".into(),
@@ -338,7 +310,6 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("osu_z", "osu! Z", 0, &[hid::Z], true),
                 key("osu_x", "osu! X", 0, &[hid::X], true),
                 key("osu_retry", "Retry", 0, &[hid::R], false),
-                key("osu_esc", "Esc", 0, &[hid::ESC], false),
                 key("osu_skip", "Skip", 0, &[hid::SPACE], false),
                 key("osu_chat", "Chat", 0, &[hid::F8], false),
             ],
@@ -359,8 +330,6 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 key("br_next", "Next Tab", MOD_CTRL, &[hid::TAB], false),
                 key("br_close", "Close Tab", MOD_CTRL, &[hid::W], false),
                 key("br_reload", "Reload", MOD_CTRL, &[hid::R], false),
-                key("br_copy", "Copy", MOD_CTRL, &[hid::C], false),
-                key("br_paste", "Paste", MOD_CTRL, &[hid::V], false),
             ],
         },
     ]
