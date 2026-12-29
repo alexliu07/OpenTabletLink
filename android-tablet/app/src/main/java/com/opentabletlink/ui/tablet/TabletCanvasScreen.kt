@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -486,6 +490,23 @@ private fun ModeChip(
 @Composable
 private fun ShortcutDeckPanel(viewModel: TabletViewModel) {
     val str = LocalStrings.current
+    val serverInfo by viewModel.grpcClient.serverInfo.collectAsState()
+
+    val fgApp = serverInfo?.takeIf { it.hasForegroundApp() }?.foregroundApp
+    val activeProfileName = fgApp?.profileName?.takeIf { it.isNotBlank() }
+    val activeProcessName = fgApp?.processName?.takeIf { it.isNotBlank() }
+    val appShortcuts = remember(serverInfo) {
+        serverInfo?.activeShortcutsList.orEmpty().map { spec ->
+            ShortcutButton(
+                id = spec.id,
+                label = spec.label,
+                modifiers = spec.modifiers,
+                hidKeyCodes = spec.hidKeyCodesList,
+                holdMode = spec.holdMode
+            )
+        }
+    }
+
     Surface(
         tonalElevation = 3.dp,
         color = MaterialTheme.colorScheme.surface,
@@ -493,21 +514,84 @@ private fun ShortcutDeckPanel(viewModel: TabletViewModel) {
             .width(152.dp)
             .fillMaxHeight()
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Text(
-                str.shortcutsHeader,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
-            )
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(DefaultArtShortcuts, key = { it.id }) { btn ->
-                    ShortcutKeyTile(btn = btn, viewModel = viewModel)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp)
+        ) {
+            // Section 1: Universal Shortcuts
+            item(span = { GridItemSpan(2) }, key = "hdr_shortcuts") {
+                Text(
+                    str.shortcutsHeader,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+                )
+            }
+
+            items(DefaultArtShortcuts, key = { "gen_${it.id}" }) { btn ->
+                ShortcutKeyTile(
+                    btn = btn,
+                    displayLabel = str.shortcutLabel(btn.id, btn.label),
+                    viewModel = viewModel,
+                    isAppFeature = false
+                )
+            }
+
+            // Section 2: App-Specific Features (synced dynamically from PC foreground monitor)
+            item(span = { GridItemSpan(2) }, key = "hdr_app_features") {
+                Column(modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Text(
+                        str.appFeaturesHeader,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                    val subtitle = activeProfileName ?: activeProcessName
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (activeProfileName != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            if (appShortcuts.isEmpty()) {
+                item(span = { GridItemSpan(2) }, key = "empty_app_features") {
+                    Text(
+                        text = str.noAppFeatures,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = appShortcuts,
+                    key = { idx, btn -> "app_${activeProfileName.orEmpty()}_${idx}_${btn.id}" }
+                ) { _, btn ->
+                    ShortcutKeyTile(
+                        btn = btn,
+                        displayLabel = btn.label,
+                        viewModel = viewModel,
+                        isAppFeature = true
+                    )
                 }
             }
         }
@@ -515,8 +599,12 @@ private fun ShortcutDeckPanel(viewModel: TabletViewModel) {
 }
 
 @Composable
-private fun ShortcutKeyTile(btn: ShortcutButton, viewModel: TabletViewModel) {
-    val str = LocalStrings.current
+private fun ShortcutKeyTile(
+    btn: ShortcutButton,
+    displayLabel: String,
+    viewModel: TabletViewModel,
+    isAppFeature: Boolean
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -524,6 +612,22 @@ private fun ShortcutKeyTile(btn: ShortcutButton, viewModel: TabletViewModel) {
         LaunchedEffect(pressed) {
             viewModel.inputEngine.setShortcutPressed(btn.modifiers, btn.hidKeyCodes, pressed)
         }
+        DisposableEffect(btn.id, btn.modifiers, btn.hidKeyCodes) {
+            onDispose {
+                viewModel.inputEngine.setShortcutPressed(btn.modifiers, btn.hidKeyCodes, false)
+            }
+        }
+    }
+
+    val containerColor = when {
+        pressed -> MaterialTheme.colorScheme.primaryContainer
+        isAppFeature -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = when {
+        pressed -> MaterialTheme.colorScheme.onPrimaryContainer
+        isAppFeature -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Surface(
@@ -534,7 +638,8 @@ private fun ShortcutKeyTile(btn: ShortcutButton, viewModel: TabletViewModel) {
         },
         interactionSource = interactionSource,
         shape = RoundedCornerShape(16.dp),
-        color = if (pressed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        color = containerColor,
+        contentColor = contentColor,
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
@@ -542,10 +647,11 @@ private fun ShortcutKeyTile(btn: ShortcutButton, viewModel: TabletViewModel) {
             modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
         ) {
             Text(
-                text = str.shortcutLabel(btn.id, btn.label),
+                text = displayLabel,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
