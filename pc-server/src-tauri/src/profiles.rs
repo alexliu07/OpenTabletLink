@@ -287,19 +287,6 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             ],
         },
         AppShortcutProfile {
-            id: "tpl_onenote".into(),
-            name: "OneNote / Whiteboard".into(),
-            process_names: vec![
-                "onenote.exe".into(),
-                "onenoteim.exe".into(),
-                "microsoftwhiteboard.exe".into(),
-            ],
-            title_contains: None,
-            enabled: true,
-            is_template: true,
-            shortcuts: vec![],
-        },
-        AppShortcutProfile {
             id: "tpl_osu".into(),
             name: "osu!".into(),
             process_names: vec!["osu!.exe".into(), "osu.exe".into()],
@@ -323,7 +310,7 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
                 "firefox.exe".into(),
             ],
             title_contains: None,
-            enabled: false,
+            enabled: true,
             is_template: true,
             shortcuts: vec![
                 key("br_prev", "Prev Tab", MOD_CTRL | MOD_SHIFT, &[hid::TAB], false),
@@ -348,7 +335,10 @@ mod tests {
 
     #[test]
     fn skips_disabled_profile() {
-        let list = default_template_profiles();
+        let mut list = default_template_profiles();
+        if let Some(b) = list.iter_mut().find(|p| p.id == "tpl_browser") {
+            b.enabled = false;
+        }
         assert!(match_profile_in_slice(&list, "chrome.exe", "GitHub").is_none());
     }
 
