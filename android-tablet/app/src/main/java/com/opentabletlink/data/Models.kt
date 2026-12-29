@@ -172,14 +172,14 @@ object HidKeys {
 }
 
 val DefaultArtShortcuts: List<ShortcutButton> = listOf(
-    ShortcutButton("undo", "Undo", HidModifiers.CTRL, listOf(HidKeys.Z)),
-    ShortcutButton("redo", "Redo", HidModifiers.CTRL or HidModifiers.SHIFT, listOf(HidKeys.Z)),
     ShortcutButton("esc", "Esc", 0, listOf(HidKeys.ESC)),
     ShortcutButton("shift", "Shift", HidModifiers.SHIFT, emptyList(), holdMode = true),
     ShortcutButton("copy", "Copy", HidModifiers.CTRL, listOf(HidKeys.C)),
     ShortcutButton("paste", "Paste", HidModifiers.CTRL, listOf(HidKeys.V)),
-    ShortcutButton("save", "Save", HidModifiers.CTRL, listOf(HidKeys.S)),
     ShortcutButton("cut", "Cut", HidModifiers.CTRL, listOf(HidKeys.X)),
+    ShortcutButton("save", "Save", HidModifiers.CTRL, listOf(HidKeys.S)),
+    ShortcutButton("undo", "Undo", HidModifiers.CTRL, listOf(HidKeys.Z)),
+    ShortcutButton("redo", "Redo", HidModifiers.CTRL or HidModifiers.SHIFT, listOf(HidKeys.Z)),
     ShortcutButton("pen", "Pen", 0, listOf(HidKeys.P)),
     ShortcutButton("eraser", "Eraser", 0, listOf(HidKeys.E))
 )
