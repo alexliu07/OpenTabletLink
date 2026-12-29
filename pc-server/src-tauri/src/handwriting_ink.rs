@@ -219,6 +219,18 @@ mod win_imp {
     }
 
     pub fn list_recognizers() -> Vec<RecognizerInfoDto> {
+        // Run WinRT MTA COM query on a short-lived worker thread so we NEVER initialize
+        // the caller's thread (e.g. Tauri's main UI thread) as COINIT_MULTITHREADED,
+        // which would break tao/WebView2's OleInitialize (STA) with RPC_E_CHANGED_MODE.
+        std::thread::Builder::new()
+            .name("otl-ink-enum".into())
+            .spawn(list_recognizers_on_mta_thread)
+            .ok()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default()
+    }
+
+    fn list_recognizers_on_mta_thread() -> Vec<RecognizerInfoDto> {
         ensure_com_mta();
         let Ok(container) = InkRecognizerContainer::new() else {
             return Vec::new();
