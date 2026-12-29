@@ -344,11 +344,16 @@ mod imp {
                 }
                 preview_mode.store(false, Ordering::Relaxed);
 
-                // Inspect focused UIA element (with one short retry for lazy Electron/Chromium a11y trees)
-                let mut inspected = inspect_focused_input(&automation, fg_tid);
-                if inspected.is_none() && matches!(trigger, InspectTrigger::StylusTap { .. }) {
-                    thread::sleep(Duration::from_millis(160));
-                    inspected = inspect_focused_input(&automation, fg_tid);
+                let tap_point = match trigger {
+                    InspectTrigger::StylusTap { x_px, y_px } => Some((x_px, y_px)),
+                    _ => None,
+                };
+
+                // Inspect focused UIA element (with ElementFromPoint + one short retry for lazy Electron/Chromium a11y trees)
+                let mut inspected = inspect_focused_input(&automation, fg_pid, fg_tid, tap_point);
+                if inspected.is_none() && tap_point.is_some() {
+                    thread::sleep(Duration::from_millis(180));
+                    inspected = inspect_focused_input(&automation, fg_pid, fg_tid, tap_point);
                 }
 
                 match inspected {
@@ -370,6 +375,15 @@ mod imp {
                             if rect_valid(&info.element_rect)
                                 && !rect_contains_with_margin(&info.element_rect, x_px, y_px, 24)
                             {
+                                tracing::info!(
+                                    tap_x = x_px,
+                                    tap_y = y_px,
+                                    rect_l = info.element_rect.left,
+                                    rect_t = info.element_rect.top,
+                                    rect_r = info.element_rect.right,
+                                    rect_b = info.element_rect.bottom,
+                                    "handwriting_watch: tap landed outside focused input rect -> hide"
+                                );
                                 if pad_visible.swap(false, Ordering::SeqCst) {
                                     on_action(HandwritingOverlayAction::Hide);
                                 }
@@ -384,6 +398,14 @@ mod imp {
                         let (x_px, y_px, width_px, height_px) =
                             compute_pad_placement(&info, tap_pt);
 
+                        tracing::info!(
+                            fg_pid,
+                            pad_x = x_px,
+                            pad_y = y_px,
+                            pad_w = width_px,
+                            pad_h = height_px,
+                            "handwriting_watch: showing handwriting pad for editable input"
+                        );
                         target_hwnd.store(fg.0 as isize, Ordering::SeqCst);
                         pad_visible.store(true, Ordering::SeqCst);
                         on_action(HandwritingOverlayAction::Show {
@@ -396,6 +418,14 @@ mod imp {
                         });
                     }
                     None => {
+                        // Ignore noisy FocusChanged bursts right after a StylusTap opened the pad
+                        let tap_age = now_ms().saturating_sub(last_stylus_tap_ms.load(Ordering::Relaxed));
+                        if matches!(trigger, InspectTrigger::FocusChanged)
+                            && pad_visible.load(Ordering::Relaxed)
+                            && tap_age < 450
+                        {
+                            continue;
+                        }
                         if pad_visible.swap(false, Ordering::SeqCst) {
                             on_action(HandwritingOverlayAction::Hide);
                         }
@@ -415,39 +445,125 @@ mod imp {
 
     unsafe fn inspect_focused_input(
         automation: &IUIAutomation,
+        fg_pid: u32,
         fg_tid: u32,
+        tap_point: Option<(i32, i32)>,
     ) -> Option<FocusedInputInfo> {
-        let focused = automation.GetFocusedElement().ok()?;
         let win32_caret = query_win32_caret_rect(fg_tid);
-
-        // Check the focused element itself first; if focus landed on an inner <p>/<span>/Group
-        // inside a rich text editor (e.g. QQ NT CKEditor / contenteditable), walk up 1..3 ancestors.
         let walker = automation.ControlViewWalker().ok();
-        let mut current = focused.clone();
-        for depth in 0..=3 {
-            if let Some(info) = evaluate_uia_element(&current, win32_caret, depth == 0) {
-                return Some(info);
+
+        // 1. Primary path: inspect UIA GetFocusedElement() and walk up 0..=3 ancestors
+        if let Ok(focused) = automation.GetFocusedElement() {
+            let mut current = focused.clone();
+            for depth in 0..=3 {
+                if let Some(info) = evaluate_uia_element(&current, win32_caret, depth == 0) {
+                    return Some(info);
+                }
+                if depth == 3 {
+                    break;
+                }
+                let Some(ref w) = walker else {
+                    break;
+                };
+                match w.GetParentElement(&current) {
+                    Ok(parent) => current = parent,
+                    Err(_) => break,
+                }
             }
-            if depth == 3 {
-                break;
+
+            if let Some((tx, ty)) = tap_point {
+                let ct = focused.CurrentControlType().map(|c| c.0).unwrap_or(-1);
+                let cls = focused
+                    .CurrentClassName()
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                let role = focused
+                    .CurrentAriaRole()
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                tracing::info!(
+                    tap_x = tx,
+                    tap_y = ty,
+                    fg_pid,
+                    focused_type = ct,
+                    focused_cls = %cls,
+                    focused_role = %role,
+                    "handwriting_watch: GetFocusedElement did not match editable; trying ElementFromPoint"
+                );
             }
-            let Some(ref w) = walker else {
-                break;
-            };
-            match w.GetParentElement(&current) {
-                Ok(parent) => current = parent,
-                Err(_) => break,
+
+            if win32_caret.is_some() {
+                let element_rect = focused.CurrentBoundingRectangle().unwrap_or_default();
+                return Some(FocusedInputInfo {
+                    element_rect,
+                    caret_rect: win32_caret,
+                    is_password: false,
+                });
             }
+        } else if let Some((tx, ty)) = tap_point {
+            tracing::info!(
+                tap_x = tx,
+                tap_y = ty,
+                fg_pid,
+                "handwriting_watch: GetFocusedElement failed; trying ElementFromPoint"
+            );
         }
 
-        // Fallback: if focused element wasn't recognized but Win32 reports an active blinking caret
-        if win32_caret.is_some() {
-            let element_rect = focused.CurrentBoundingRectangle().unwrap_or_default();
-            return Some(FocusedInputInfo {
-                element_rect,
-                caret_rect: win32_caret,
-                is_password: false,
-            });
+        // 2. Fallback for Electron / Chromium apps (e.g. QQNT ProseMirror) whose lazy a11y tree
+        // wakes up or exposes the exact rich-text node under ElementFromPoint before GetFocusedElement.
+        if let Some((tx, ty)) = tap_point {
+            if let Ok(hit) = automation.ElementFromPoint(POINT { x: tx, y: ty }) {
+                let mut current = hit.clone();
+                for depth in 0..=4 {
+                    let elem_pid = current.CurrentProcessId().unwrap_or(0) as u32;
+                    if elem_pid == fg_pid || elem_pid == 0 {
+                        if let Some(info) = evaluate_uia_element(&current, win32_caret, false) {
+                            let ct = current.CurrentControlType().map(|c| c.0).unwrap_or(-1);
+                            let cls = current
+                                .CurrentClassName()
+                                .map(|b| b.to_string())
+                                .unwrap_or_default();
+                            tracing::info!(
+                                tap_x = tx,
+                                tap_y = ty,
+                                depth,
+                                hit_type = ct,
+                                hit_cls = %cls,
+                                "handwriting_watch: ElementFromPoint matched editable input"
+                            );
+                            return Some(info);
+                        }
+                    }
+                    if depth == 4 {
+                        break;
+                    }
+                    let Some(ref w) = walker else {
+                        break;
+                    };
+                    match w.GetParentElement(&current) {
+                        Ok(parent) => current = parent,
+                        Err(_) => break,
+                    }
+                }
+                let ct = hit.CurrentControlType().map(|c| c.0).unwrap_or(-1);
+                let cls = hit
+                    .CurrentClassName()
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                let role = hit
+                    .CurrentAriaRole()
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                tracing::info!(
+                    tap_x = tx,
+                    tap_y = ty,
+                    fg_pid,
+                    hit_type = ct,
+                    hit_cls = %cls,
+                    hit_role = %role,
+                    "handwriting_watch: ElementFromPoint also not editable"
+                );
+            }
         }
 
         None
