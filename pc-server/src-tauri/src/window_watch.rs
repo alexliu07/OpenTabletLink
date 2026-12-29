@@ -17,55 +17,6 @@ pub struct ForegroundAppInfo {
     pub changed_at_ms: u64,
 }
 
-pub fn is_osu_process_name(name: &str) -> bool {
-    let clean = name.trim();
-    clean.eq_ignore_ascii_case("osu!.exe") || clean.eq_ignore_ascii_case("osu.exe")
-}
-
-#[cfg(windows)]
-pub fn is_osu_process_running() -> bool {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-        TH32CS_SNAPPROCESS,
-    };
-
-    unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return false;
-        };
-        let mut entry = PROCESSENTRY32W {
-            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
-        };
-        let mut found = false;
-        if Process32FirstW(snapshot, &mut entry).is_ok() {
-            loop {
-                let nul = entry
-                    .szExeFile
-                    .iter()
-                    .position(|&c| c == 0)
-                    .unwrap_or(entry.szExeFile.len());
-                let exe = String::from_utf16_lossy(&entry.szExeFile[..nul]);
-                if is_osu_process_name(&exe) {
-                    found = true;
-                    break;
-                }
-                if Process32NextW(snapshot, &mut entry).is_err() {
-                    break;
-                }
-            }
-        }
-        let _ = CloseHandle(snapshot);
-        found
-    }
-}
-
-#[cfg(not(windows))]
-pub fn is_osu_process_running() -> bool {
-    false
-}
-
 fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -97,17 +48,19 @@ mod imp {
         WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT,
     };
 
-    type OnForegroundCallback = Arc<dyn Fn(ForegroundAppInfo) + Send + Sync + 'static>;
+    type OnForegroundCallback = Arc<dyn Fn(Option<ForegroundAppInfo>) + Send + Sync + 'static>;
 
     struct ThreadHookState {
         callback: OnForegroundCallback,
-        last_emitted: Option<(String, String)>, // (process_name, window_title)
+        last_emitted: Option<Option<(String, String)>>, // None = not yet emitted; Some(None) = desktop
         self_pid: u32,
     }
 
     thread_local! {
         static HOOK_STATE: RefCell<Option<ThreadHookState>> = const { RefCell::new(None) };
     }
+
+    const DESKTOP_CLASSES: &[&str] = &["progman", "workerw"];
 
     const IGNORED_CLASSES: &[&str] = &[
         "shell_traywnd",
@@ -116,8 +69,6 @@ mod imp {
         "taskswitchingwnd",
         "multitaskingviewframe",
         "xamlwindow",
-        "progman",
-        "workerw",
         "windows.ui.input.inputsite.windowclass",
     ];
 
@@ -140,7 +91,7 @@ mod imp {
     impl ForegroundWindowWatcher {
         pub fn start<F>(on_change: F) -> Self
         where
-            F: Fn(ForegroundAppInfo) + Send + Sync + 'static,
+            F: Fn(Option<ForegroundAppInfo>) + Send + Sync + 'static,
         {
             let cb: OnForegroundCallback = Arc::new(on_change);
             let thread_id = Arc::new(AtomicU32::new(0));
@@ -256,6 +207,20 @@ mod imp {
 
     unsafe fn inspect_and_emit(hwnd: HWND) {
         let class_name = read_class_name(hwnd).to_ascii_lowercase();
+        if DESKTOP_CLASSES.iter().any(|&c| c == class_name) {
+            // Focus returned to the empty Windows Desktop: clear active foreground app
+            HOOK_STATE.with(|slot| {
+                let mut guard = slot.borrow_mut();
+                if let Some(state) = guard.as_mut() {
+                    if state.last_emitted.as_ref() == Some(&None) {
+                        return;
+                    }
+                    state.last_emitted = Some(None);
+                    (state.callback)(None);
+                }
+            });
+            return;
+        }
         if IGNORED_CLASSES.iter().any(|&c| c == class_name) {
             return;
         }
@@ -307,12 +272,12 @@ mod imp {
         HOOK_STATE.with(|slot| {
             let mut guard = slot.borrow_mut();
             if let Some(state) = guard.as_mut() {
-                let key = (process_name, window_title);
+                let key = Some((process_name, window_title));
                 if state.last_emitted.as_ref() == Some(&key) {
                     return;
                 }
                 state.last_emitted = Some(key);
-                (state.callback)(info);
+                (state.callback)(Some(info));
             }
         });
     }
@@ -397,7 +362,7 @@ mod imp {
     impl ForegroundWindowWatcher {
         pub fn start<F>(_on_change: F) -> Self
         where
-            F: Fn(ForegroundAppInfo) + Send + Sync + 'static,
+            F: Fn(Option<ForegroundAppInfo>) + Send + Sync + 'static,
         {
             Self
         }
@@ -405,17 +370,3 @@ mod imp {
 }
 
 pub use imp::ForegroundWindowWatcher;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recognizes_osu_stable_and_lazer_process_names() {
-        assert!(is_osu_process_name("osu!.exe"));
-        assert!(is_osu_process_name("OSU!.EXE"));
-        assert!(is_osu_process_name("osu.exe"));
-        assert!(!is_osu_process_name("osui.exe"));
-        assert!(!is_osu_process_name("chrome.exe"));
-    }
-}

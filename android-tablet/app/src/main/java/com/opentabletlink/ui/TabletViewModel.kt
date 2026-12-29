@@ -84,7 +84,7 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 if (info != null) {
                     val fgProc = if (info.hasForegroundApp()) info.foregroundApp.processName else ""
-                    val osuNow = info.osuRunning || isOsuProcessName(fgProc)
+                    val osuNow = isOsuProcessName(fgProc)
                     if (osuNow != lastOsuRunning) {
                         lastOsuRunning = osuNow
                         handleOsuRunningChanged(osuNow)

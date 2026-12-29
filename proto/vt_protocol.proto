@@ -135,7 +135,6 @@ message ServerInfo {
   bool vmulti_available = 9;
   ForegroundApp foreground_app = 10;
   repeated ShortcutSpec active_shortcuts = 11;
-  bool osu_running = 12;
 }
 
 message ObserveLinkQualityRequest {

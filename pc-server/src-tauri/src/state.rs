@@ -12,7 +12,7 @@ use crate::proto::otl::{
     ForegroundApp, LinkQuality, MonitorInfo, OperatingSystem, PenBackend, ServerInfo, ShortcutSpec,
 };
 use crate::security::{PairedDevice, SecurityManager};
-use crate::window_watch::{is_osu_process_name, is_osu_process_running, ForegroundAppInfo};
+use crate::window_watch::ForegroundAppInfo;
 use parking_lot::RwLock;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -74,7 +74,6 @@ pub struct ServerStatusDto {
     pub global_stylus_buttons: HashMap<String, StylusButtonAction>,
     pub handwriting_config: HandwritingConfig,
     pub installed_recognizers: Vec<RecognizerInfoDto>,
-    pub osu_running: bool,
 }
 
 pub struct ServerState {
@@ -94,7 +93,6 @@ pub struct ServerState {
     pub server_error: RwLock<Option<String>>,
     pub foreground_app: RwLock<Option<ForegroundAppInfo>>,
     pub recent_apps: RwLock<Vec<ForegroundAppInfo>>,
-    pub osu_running: RwLock<bool>,
     pub server_info_tx: broadcast::Sender<ServerInfo>,
     pub link_quality_tx: broadcast::Sender<LinkQuality>,
     pub pen_sample_tx: broadcast::Sender<PenSampleEvent>,
@@ -145,7 +143,6 @@ impl ServerState {
             server_error: RwLock::new(None),
             foreground_app: RwLock::new(None),
             recent_apps: RwLock::new(Vec::new()),
-            osu_running: RwLock::new(is_osu_process_running()),
             server_info_tx,
             link_quality_tx,
             pen_sample_tx,
@@ -161,54 +158,16 @@ impl ServerState {
         self.injector.set_stylus_button_actions(resolved);
     }
 
-    pub fn on_foreground_app_changed(&self, info: ForegroundAppInfo) {
-        if is_osu_process_name(&info.process_name) {
-            let mut running = self.osu_running.write();
-            if !*running {
-                *running = true;
-                tracing::info!(process = %info.process_name, "osu: detected via foreground window");
-            }
-        }
-        *self.foreground_app.write() = Some(info.clone());
-        {
+    pub fn on_foreground_app_changed(&self, info: Option<ForegroundAppInfo>) {
+        *self.foreground_app.write() = info.clone();
+        if let Some(app) = info {
             let mut recent = self.recent_apps.write();
-            recent.retain(|e| !e.process_name.eq_ignore_ascii_case(&info.process_name));
-            recent.insert(0, info);
+            recent.retain(|e| !e.process_name.eq_ignore_ascii_case(&app.process_name));
+            recent.insert(0, app);
             recent.truncate(15);
         }
         self.sync_effective_stylus_buttons();
         self.broadcast_server_info();
-    }
-
-    /// Poll whether `osu!.exe` / `osu.exe` is currently running; broadcasts immediately on launch/exit.
-    pub fn refresh_osu_running(&self) -> bool {
-        let now_running = is_osu_process_running();
-        let prev = {
-            let mut guard = self.osu_running.write();
-            let old = *guard;
-            *guard = now_running;
-            old
-        };
-        if prev != now_running {
-            tracing::info!(osu_running = now_running, "osu: process state changed");
-            if !now_running {
-                // If osu! exited directly back to Desktop (whose shell class is ignored by window_watch),
-                // clear stale foreground_app so shortcuts & stylus bindings restore cleanly too.
-                let was_osu_fg = self
-                    .foreground_app
-                    .read()
-                    .as_ref()
-                    .map(|f| is_osu_process_name(&f.process_name))
-                    .unwrap_or(false);
-                if was_osu_fg {
-                    *self.foreground_app.write() = None;
-                    self.sync_effective_stylus_buttons();
-                }
-            }
-            self.broadcast_server_info();
-            return true;
-        }
-        false
     }
 
     pub fn upsert_app_profile(&self, profile: AppShortcutProfile) -> Result<(), String> {
@@ -363,7 +322,6 @@ impl ServerState {
             vmulti_available: caps.vmulti_available,
             foreground_app,
             active_shortcuts,
-            osu_running: *self.osu_running.read(),
         }
     }
 
@@ -413,7 +371,6 @@ impl ServerState {
             global_stylus_buttons: self.profiles.global_stylus_buttons(),
             handwriting_config: self.profiles.handwriting_config(),
             installed_recognizers: self.installed_recognizers.clone(),
-            osu_running: *self.osu_running.read(),
         }
     }
 }

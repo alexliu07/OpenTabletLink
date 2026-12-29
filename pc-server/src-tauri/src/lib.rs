@@ -451,14 +451,13 @@ pub fn run() {
                 }
             });
 
-            // Periodic status push to frontend & osu! process state check (1 Hz)
+            // Periodic status push to frontend (1 Hz)
             let status_app = app.handle().clone();
             let status_state = state_for_setup.clone();
             tauri::async_runtime::spawn(async move {
                 let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
                 loop {
                     tick.tick().await;
-                    status_state.refresh_osu_running();
                     let dto = status_state.status_dto();
                     let _ = status_app.emit("server-status", &dto);
                 }
