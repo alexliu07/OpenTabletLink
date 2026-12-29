@@ -55,44 +55,27 @@ function PenTestView() {
   const [, , t] = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
   const [sample, setSample] = useState<PenSampleEvent | null>(null);
 
+  // Sync canvas backing store to actual CSS size * devicePixelRatio for sharp 1:1 dots & strokes
   useEffect(() => {
-    const unlistenPromise = listen<PenSampleEvent>("pen-sample", (ev) => {
-      const s = ev.payload;
-      setSample(s);
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-
-      const x = s.x * canvas.width;
-      const y = s.y * canvas.height;
-
-      if (s.tip_down) {
-        ctx.strokeStyle = s.eraser
-          ? "#f43f5e"
-          : s.mode === "osu_abs"
-            ? "#22d3ee"
-            : "#818cf8";
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.lineWidth = Math.max(1.5, s.pressure * 14);
-        if (lastPtRef.current) {
-          ctx.beginPath();
-          ctx.moveTo(lastPtRef.current.x, lastPtRef.current.y);
-          ctx.lineTo(x, y);
-          ctx.stroke();
-        }
-        lastPtRef.current = { x, y };
-      } else {
-        lastPtRef.current = null;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const syncSize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const targetW = Math.max(1, Math.round(rect.width * dpr));
+      const targetH = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
-    });
-
-    return () => {
-      unlistenPromise.then((u) => u());
     };
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(canvas);
+    return () => ro.disconnect();
   }, []);
 
   const clearCanvas = () => {
@@ -101,15 +84,101 @@ function PenTestView() {
     const ctx = canvas.getContext("2d");
     ctx?.clearRect(0, 0, canvas.width, canvas.height);
     lastPtRef.current = null;
+    activePointerIdRef.current = null;
   };
 
-  const handleNativePointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const drawPointerSample = (
+    ctx: CanvasRenderingContext2D,
+    rect: DOMRect,
+    ev: { clientX: number; clientY: number; pressure: number; buttons: number; pointerType: string },
+    forceDown: boolean
+  ) => {
+    const dpr = window.devicePixelRatio || 1;
+    const x = (ev.clientX - rect.left) * dpr;
+    const y = (ev.clientY - rect.top) * dpr;
+    const isEraser = (ev.buttons & 32) !== 0;
+    const isDown = forceDown || (ev.buttons & 1) !== 0 || isEraser;
+    const pressure = ev.pointerType === "pen" ? ev.pressure : isDown ? 0.6 : 0;
+
+    if (!isDown) {
+      lastPtRef.current = null;
+      return;
+    }
+
+    const color = isEraser
+      ? "#f43f5e"
+      : ev.pointerType === "pen"
+        ? "#818cf8"
+        : "#38bdf8";
+    const lineWidth = Math.max(2, pressure * 16) * dpr;
+
+    if (lastPtRef.current) {
+      ctx.strokeStyle = color;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      ctx.moveTo(lastPtRef.current.x, lastPtRef.current.y);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    } else {
+      // Single tap / stroke start: render a crisp round dot instead of skipping
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    lastPtRef.current = { x, y };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    e.preventDefault();
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unavailable
+    }
+    activePointerIdRef.current = e.pointerId;
+    lastPtRef.current = null;
+
     const rect = canvas.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
     const ny = (e.clientY - rect.top) / Math.max(1, rect.height);
-    const isDown = (e.buttons & 1) !== 0;
+    const isEraser = (e.buttons & 32) !== 0;
+    const pressure = e.pointerType === "pen" ? e.pressure : 0.6;
+
+    setSample({
+      x: Math.max(0, Math.min(1, nx)),
+      y: Math.max(0, Math.min(1, ny)),
+      pressure,
+      tilt_x: e.tiltX || 0,
+      tilt_y: e.tiltY || 0,
+      tip_down: true,
+      in_range: true,
+      barrel: (e.buttons & 2) !== 0,
+      eraser: isEraser,
+      mode: e.pointerType === "pen" ? "win_pen" : "win_mouse",
+    });
+
+    drawPointerSample(ctx, rect, e, true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const ny = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const isEraser = (e.buttons & 32) !== 0;
+    const isDown = (e.buttons & 1) !== 0 || isEraser;
     const pressure = e.pointerType === "pen" ? e.pressure : isDown ? 0.6 : 0;
 
     setSample({
@@ -121,29 +190,35 @@ function PenTestView() {
       tip_down: isDown,
       in_range: true,
       barrel: (e.buttons & 2) !== 0,
-      eraser: (e.buttons & 32) !== 0,
+      eraser: isEraser,
       mode: e.pointerType === "pen" ? "win_pen" : "win_mouse",
     });
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const x = nx * canvas.width;
-    const y = ny * canvas.height;
-    if (isDown) {
-      ctx.strokeStyle = e.pointerType === "pen" ? "#34d399" : "#38bdf8";
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.lineWidth = Math.max(1.5, pressure * 14);
-      if (lastPtRef.current) {
-        ctx.beginPath();
-        ctx.moveTo(lastPtRef.current.x, lastPtRef.current.y);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-      }
-      lastPtRef.current = { x, y };
-    } else {
+    if (!isDown) {
       lastPtRef.current = null;
+      return;
     }
+
+    if (activePointerIdRef.current !== null && activePointerIdRef.current !== e.pointerId) {
+      return;
+    }
+
+    const coalesced = e.nativeEvent.getCoalescedEvents?.();
+    if (coalesced && coalesced.length > 0) {
+      for (const ce of coalesced) {
+        drawPointerSample(ctx, rect, ce, false);
+      }
+    } else {
+      drawPointerSample(ctx, rect, e, false);
+    }
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current === e.pointerId) {
+      activePointerIdRef.current = null;
+    }
+    lastPtRef.current = null;
+    setSample((prev) => (prev ? { ...prev, pressure: 0, tip_down: false } : prev));
   };
 
   return (
@@ -182,13 +257,10 @@ function PenTestView() {
       <div className="relative flex-1 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/50">
         <canvas
           ref={canvasRef}
-          width={1280}
-          height={720}
-          onPointerDown={handleNativePointer}
-          onPointerMove={handleNativePointer}
-          onPointerUp={() => {
-            lastPtRef.current = null;
-          }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
           onPointerLeave={() => {
             lastPtRef.current = null;
           }}
