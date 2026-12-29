@@ -174,20 +174,14 @@ object HidKeys {
 val DefaultArtShortcuts: List<ShortcutButton> = listOf(
     ShortcutButton("undo", "Undo", HidModifiers.CTRL, listOf(HidKeys.Z)),
     ShortcutButton("redo", "Redo", HidModifiers.CTRL or HidModifiers.SHIFT, listOf(HidKeys.Z)),
-    ShortcutButton("pen", "Pen", 0, listOf(HidKeys.P)),
-    ShortcutButton("eraser", "Eraser", 0, listOf(HidKeys.E)),
-    ShortcutButton("brush", "Brush", 0, listOf(HidKeys.B)),
-    ShortcutButton("alt", "Eyedrop", HidModifiers.ALT, emptyList(), holdMode = true),
-    ShortcutButton("size_up", "Size +", 0, listOf(HidKeys.BRACKET_RIGHT)),
-    ShortcutButton("size_down", "Size -", 0, listOf(HidKeys.BRACKET_LEFT)),
     ShortcutButton("esc", "Esc", 0, listOf(HidKeys.ESC)),
     ShortcutButton("shift", "Shift", HidModifiers.SHIFT, emptyList(), holdMode = true),
     ShortcutButton("copy", "Copy", HidModifiers.CTRL, listOf(HidKeys.C)),
     ShortcutButton("paste", "Paste", HidModifiers.CTRL, listOf(HidKeys.V)),
     ShortcutButton("save", "Save", HidModifiers.CTRL, listOf(HidKeys.S)),
-    ShortcutButton("retry", "Retry", 0, listOf(HidKeys.R)),
-    ShortcutButton("osu_z", "osu! Z", 0, listOf(HidKeys.Z), holdMode = true),
-    ShortcutButton("osu_x", "osu! X", 0, listOf(HidKeys.X), holdMode = true)
+    ShortcutButton("cut", "Cut", HidModifiers.CTRL, listOf(HidKeys.X)),
+    ShortcutButton("pen", "Pen", 0, listOf(HidKeys.P)),
+    ShortcutButton("eraser", "Eraser", 0, listOf(HidKeys.E))
 )
 
 data class TabletSettings(

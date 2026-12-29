@@ -251,11 +251,9 @@ val EnStrings = AppStrings(
         "alt" to "Eyedrop",
         "shift" to "Shift",
         "save" to "Save",
+        "cut" to "Cut",
         "copy" to "Copy",
         "paste" to "Paste",
-        "osu_z" to "osu! Z",
-        "osu_x" to "osu! X",
-        "retry" to "Retry",
         "esc" to "Esc"
     )
 )
@@ -375,11 +373,9 @@ val ZhCnStrings = AppStrings(
         "alt" to "吸管",
         "shift" to "Shift",
         "save" to "保存",
+        "cut" to "剪切",
         "copy" to "复制",
         "paste" to "粘贴",
-        "osu_z" to "osu! Z",
-        "osu_x" to "osu! X",
-        "retry" to "重试",
         "esc" to "Esc"
     )
 )
@@ -499,11 +495,9 @@ val ZhTwStrings = AppStrings(
         "alt" to "滴管",
         "shift" to "Shift",
         "save" to "儲存",
+        "cut" to "剪下",
         "copy" to "複製",
         "paste" to "貼上",
-        "osu_z" to "osu! Z",
-        "osu_x" to "osu! X",
-        "retry" to "重試",
         "esc" to "Esc"
     )
 )
@@ -623,11 +617,9 @@ val JaStrings = AppStrings(
         "alt" to "スポイト",
         "shift" to "Shift",
         "save" to "保存",
+        "cut" to "切取",
         "copy" to "コピー",
         "paste" to "貼付",
-        "osu_z" to "osu! Z",
-        "osu_x" to "osu! X",
-        "retry" to "リトライ",
         "esc" to "Esc"
     )
 )
