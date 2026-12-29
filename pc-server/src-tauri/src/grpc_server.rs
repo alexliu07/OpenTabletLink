@@ -118,6 +118,7 @@ impl TabletLinkService for TabletLinkServiceImpl {
             transport_mode: transport_mode.clone(),
             peer_addr: peer_addr.clone(),
         });
+        self.state.on_tablet_connected_changed(true);
 
         tracing::info!(
             client_id = %req.client_id,
@@ -205,6 +206,7 @@ impl TabletLinkService for TabletLinkServiceImpl {
     ) -> Result<Response<StreamAck>, Status> {
         let client_id = self.verify_auth(request.metadata())?;
         tracing::info!(client_id = %client_id, "grpc: stream open (pen)");
+        self.state.on_tablet_connected_changed(true);
         self.state.injector.on_pen_stream_started();
         let mut stream = request.into_inner();
         let mut count = 0u64;

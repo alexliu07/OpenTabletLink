@@ -1,7 +1,13 @@
+use crate::handwriting_ink::{
+    choose_default_recognizer, list_recognizers, RecognizerInfoDto,
+};
+use crate::handwriting_watch::HandwritingWatcher;
 use crate::inject::InputInjector;
 use crate::metrics::{LinkMetricsSnapshot, LinkStallMeter};
 use crate::monitor::{enumerate_monitors, MonitorDescriptor};
-use crate::profiles::{AppShortcutProfile, ProfileManager, StylusButtonAction};
+use crate::profiles::{
+    AppShortcutProfile, HandwritingConfig, ProfileManager, StylusButtonAction,
+};
 use crate::proto::otl::{
     ForegroundApp, LinkQuality, MonitorInfo, OperatingSystem, PenBackend, ServerInfo, ShortcutSpec,
 };
@@ -66,6 +72,8 @@ pub struct ServerStatusDto {
     pub recent_apps: Vec<ForegroundAppInfo>,
     pub app_profiles: Vec<AppShortcutProfile>,
     pub global_stylus_buttons: HashMap<String, StylusButtonAction>,
+    pub handwriting_config: HandwritingConfig,
+    pub installed_recognizers: Vec<RecognizerInfoDto>,
 }
 
 pub struct ServerState {
@@ -75,6 +83,8 @@ pub struct ServerState {
     pub injector: Arc<InputInjector>,
     pub metrics: Arc<LinkStallMeter>,
     pub profiles: Arc<ProfileManager>,
+    pub installed_recognizers: Vec<RecognizerInfoDto>,
+    pub handwriting_watcher: RwLock<Option<Arc<HandwritingWatcher>>>,
     pub monitors: RwLock<Vec<MonitorDescriptor>>,
     pub selected_monitor_index: RwLock<i32>,
     pub pressure_sensitivity: RwLock<f32>,
@@ -104,6 +114,13 @@ impl ServerState {
 
         let injector = Arc::new(InputInjector::new(monitors.clone(), primary_idx));
         let profiles = Arc::new(ProfileManager::load_or_init());
+        let installed_recognizers = list_recognizers();
+        // Auto-select default recognizer on first init if not explicitly chosen yet
+        let mut hw_cfg = profiles.handwriting_config();
+        if hw_cfg.recognizer_name.is_empty() && !installed_recognizers.is_empty() {
+            hw_cfg.recognizer_name = choose_default_recognizer(&installed_recognizers);
+            let _ = profiles.set_handwriting_config(hw_cfg);
+        }
         injector.set_stylus_button_actions(profiles.resolve_stylus_buttons(None, None));
         let (server_info_tx, _) = broadcast::channel(32);
         let (link_quality_tx, _) = broadcast::channel(32);
@@ -116,6 +133,8 @@ impl ServerState {
             injector,
             metrics: Arc::new(LinkStallMeter::new()),
             profiles,
+            installed_recognizers,
+            handwriting_watcher: RwLock::new(None),
             monitors: RwLock::new(monitors),
             selected_monitor_index: RwLock::new(primary_idx),
             pressure_sensitivity: RwLock::new(1.0),
@@ -181,6 +200,34 @@ impl ServerState {
             .map_err(|e| e.to_string())?;
         self.sync_effective_stylus_buttons();
         Ok(())
+    }
+
+    pub fn set_handwriting_config(&self, config: HandwritingConfig) -> Result<HandwritingConfig, String> {
+        let saved = self
+            .profiles
+            .set_handwriting_config(config)
+            .map_err(|e| e.to_string())?;
+        if let Some(watcher) = self.handwriting_watcher.read().as_ref() {
+            watcher.set_enabled(saved.enabled);
+        }
+        Ok(saved)
+    }
+
+    pub fn set_handwriting_watcher(&self, watcher: Arc<HandwritingWatcher>) {
+        let connected = self.connected_client.read().is_some();
+        watcher.set_tablet_connected(connected);
+        let tap_watcher = watcher.clone();
+        self.injector
+            .set_stylus_tap_listener(Arc::new(move |x_px, y_px, is_down| {
+                tap_watcher.notify_stylus_tap(x_px, y_px, is_down);
+            }));
+        *self.handwriting_watcher.write() = Some(watcher);
+    }
+
+    pub fn on_tablet_connected_changed(&self, connected: bool) {
+        if let Some(watcher) = self.handwriting_watcher.read().as_ref() {
+            watcher.set_tablet_connected(connected);
+        }
     }
 
     pub fn refresh_monitors(&self) -> Vec<MonitorDescriptor> {
@@ -322,6 +369,8 @@ impl ServerState {
             recent_apps: self.recent_apps.read().clone(),
             app_profiles: self.profiles.list(),
             global_stylus_buttons: self.profiles.global_stylus_buttons(),
+            handwriting_config: self.profiles.handwriting_config(),
+            installed_recognizers: self.installed_recognizers.clone(),
         }
     }
 }

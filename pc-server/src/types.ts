@@ -84,6 +84,29 @@ export interface AppShortcutProfile {
   stylus_buttons: Record<string, StylusButtonAction>;
 }
 
+export interface HandwritingConfig {
+  enabled: boolean;
+  auto_commit_ms: number;
+  recognizer_name: string;
+}
+
+export interface RecognizerInfoDto {
+  name: string;
+  short_label: string;
+}
+
+export interface RecognitionResultDto {
+  candidates: string[];
+  recognizer_name: string;
+}
+
+export interface HandwritingOpenedPayload {
+  is_password: boolean;
+  auto_commit_ms: number;
+  recognizer_name: string;
+  installed_recognizers: RecognizerInfoDto[];
+}
+
 export interface ServerStatusDto {
   server_id: string;
   server_name: string;
@@ -109,6 +132,8 @@ export interface ServerStatusDto {
   recent_apps: ForegroundAppInfo[];
   app_profiles: AppShortcutProfile[];
   global_stylus_buttons: Record<string, StylusButtonAction>;
+  handwriting_config: HandwritingConfig;
+  installed_recognizers: RecognizerInfoDto[];
 }
 
 export interface PairingPayloadDto {

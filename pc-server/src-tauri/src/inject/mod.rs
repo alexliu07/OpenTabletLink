@@ -7,6 +7,9 @@ use crate::profiles::StylusButtonAction;
 use crate::proto::otl::{AbsoluteMouseEvent, KeyboardEvent, MouseEvent, PenEvent, TouchEvent};
 use parking_lot::Mutex;
 use std::collections::HashSet;
+use std::sync::Arc;
+
+type StylusTapCallback = Arc<dyn Fn(i32, i32, bool) + Send + Sync>;
 
 #[derive(Debug, Clone)]
 pub struct InjectorCapabilities {
@@ -27,6 +30,8 @@ struct InjectorInner {
     stylus_actions: [StylusButtonAction; 7],
     prev_stylus_button_mask: u32,
     stylus_mouse_buttons: u32,
+    prev_tip_down: bool,
+    on_stylus_tap: Option<StylusTapCallback>,
 }
 
 pub struct InputInjector {
@@ -75,8 +80,14 @@ impl InputInjector {
                 ],
                 prev_stylus_button_mask: 0,
                 stylus_mouse_buttons: 0,
+                prev_tip_down: false,
+                on_stylus_tap: None,
             }),
         }
+    }
+
+    pub fn set_stylus_tap_listener(&self, cb: StylusTapCallback) {
+        self.inner.lock().on_stylus_tap = Some(cb);
     }
 
     pub fn set_stylus_button_actions(&self, actions: [StylusButtonAction; 7]) {
@@ -267,16 +278,32 @@ impl InputInjector {
             let buttons = (if ev.tip_down { 1 } else { 0 }) | (if effective_barrel { 2 } else { 0 });
             g.send_input.inject_absolute_mouse(px, py, buttons);
         }
+        let tap_transition = if ev.tip_down != g.prev_tip_down {
+            g.prev_tip_down = ev.tip_down;
+            g.on_stylus_tap
+                .clone()
+                .map(|cb| (cb, px.round() as i32, py.round() as i32, ev.tip_down))
+        } else {
+            None
+        };
+
+        drop(g);
+
+        if let Some((cb, tx, ty, down)) = tap_transition {
+            cb(tx, ty, down);
+        }
     }
 
     pub fn on_pen_stream_started(&self) {
         let mut g = self.inner.lock();
+        g.prev_tip_down = false;
         Self::release_stylus_button_side_effects(&mut g);
         g.synthetic.reset_on_new_session();
     }
 
     pub fn release_pen(&self) {
         let mut g = self.inner.lock();
+        g.prev_tip_down = false;
         Self::release_stylus_button_side_effects(&mut g);
         g.synthetic.release_pen();
         g.vmulti.release_pen();

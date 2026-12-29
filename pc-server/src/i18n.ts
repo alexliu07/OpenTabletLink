@@ -195,6 +195,23 @@ export interface Messages {
   mouseMiddle: string;
   saveGlobalStylus: string;
   toastStylusSaved: string;
+  hwSettingsTitle: string;
+  hwSettingsDesc: string;
+  hwEnableLabel: string;
+  hwRecognizerLabel: string;
+  hwNoRecognizer: string;
+  hwAutoCommitLabel: string;
+  hwPreviewBtn: string;
+  hwTestInputPlaceholder: string;
+  hwWriteHint: string;
+  hwPasswordHint: string;
+  hwRecognizing: string;
+  hwCanvasPlaceholder: string;
+  hwCommittedHint: (text: string) => string;
+  hwDragHint: string;
+  hwBackspace: string;
+  hwEnter: string;
+  hwClose: string;
 }
 
 const EN: Messages = {
@@ -348,6 +365,24 @@ const EN: Messages = {
   mouseMiddle: "Middle Click",
   saveGlobalStylus: "Save Global Stylus Buttons",
   toastStylusSaved: "Global stylus button bindings saved",
+  hwSettingsTitle: "Floating Handwriting Input Pad",
+  hwSettingsDesc:
+    "Automatically opens a compact handwriting pad below the focused text box when tapped with your stylus (Windows native Ink recognizer).",
+  hwEnableLabel: "Auto-open handwriting pad on stylus tap",
+  hwRecognizerLabel: "Handwriting Recognition Language",
+  hwNoRecognizer: "No Windows handwriting language pack detected",
+  hwAutoCommitLabel: "Auto-commit pause delay",
+  hwPreviewBtn: "Test Handwriting Pad",
+  hwTestInputPlaceholder: "Click here to test handwriting input...",
+  hwWriteHint: "Write below — auto-commits on pause",
+  hwPasswordHint: "Password field — write below",
+  hwRecognizing: "Recognizing...",
+  hwCanvasPlaceholder: "Handwrite here (click other candidates above to replace)",
+  hwCommittedHint: (text) => `Inserted "${text}" — keep writing or tap another candidate to replace`,
+  hwDragHint: "Drag to reposition",
+  hwBackspace: "Backspace",
+  hwEnter: "Enter",
+  hwClose: "Hide pad",
 };
 
 const ZH_CN: Messages = {
@@ -500,6 +535,24 @@ const ZH_CN: Messages = {
   mouseMiddle: "鼠标中键",
   saveGlobalStylus: "保存全局触控笔按键",
   toastStylusSaved: "已保存全局触控笔按键设置",
+  hwSettingsTitle: "悬浮手写输入板",
+  hwSettingsDesc:
+    "使用触控笔点进电脑输入框时，自动在输入框下方弹出手写板，调用 Windows 原生手写引擎识别并自动上屏。",
+  hwEnableLabel: "触控笔点击输入框时自动弹出写字板",
+  hwRecognizerLabel: "手写识别语言",
+  hwNoRecognizer: "未检测到 Windows 手写语言包",
+  hwAutoCommitLabel: "停笔自动上屏延迟",
+  hwPreviewBtn: "打开写字板测试",
+  hwTestInputPlaceholder: "可在此输入框内测试手写识别上屏...",
+  hwWriteHint: "在下方手写，停笔自动上屏",
+  hwPasswordHint: "密码框 — 在下方手写",
+  hwRecognizing: "正在识别...",
+  hwCanvasPlaceholder: "在此手写文字（停笔自动输入第 1 候选，点上方其他候选可替换）",
+  hwCommittedHint: (text) => `已输入「${text}」— 可继续书写，或点击上方其他候选词替换`,
+  hwDragHint: "拖动移动写字板",
+  hwBackspace: "退格",
+  hwEnter: "回车",
+  hwClose: "关闭写字板",
 };
 
 const ZH_TW: Messages = {
@@ -652,6 +705,24 @@ const ZH_TW: Messages = {
   mouseMiddle: "滑鼠中鍵",
   saveGlobalStylus: "儲存全域觸控筆按鍵",
   toastStylusSaved: "已儲存全域觸控筆按鍵設定",
+  hwSettingsTitle: "懸浮手寫輸入板",
+  hwSettingsDesc:
+    "使用觸控筆點擊電腦輸入框時，自動在輸入框下方彈出手寫板，呼叫 Windows 原生手寫引擎辨識並自動輸入。",
+  hwEnableLabel: "觸控筆點擊輸入框時自動彈出寫字板",
+  hwRecognizerLabel: "手寫辨識語言",
+  hwNoRecognizer: "未偵測到 Windows 手寫語言套件",
+  hwAutoCommitLabel: "停筆自動輸入延遲",
+  hwPreviewBtn: "開啟寫字板測試",
+  hwTestInputPlaceholder: "可在此輸入框測試手寫辨識輸入...",
+  hwWriteHint: "在下方手寫，停筆自動輸入",
+  hwPasswordHint: "密碼欄 — 在下方手寫",
+  hwRecognizing: "正在辨識...",
+  hwCanvasPlaceholder: "在此手寫文字（停筆自動輸入第 1 候選，點上方其他候選可替換）",
+  hwCommittedHint: (text) => `已輸入「${text}」— 可繼續書寫，或點擊上方其他候選詞替換`,
+  hwDragHint: "拖曳移動寫字板",
+  hwBackspace: "退格",
+  hwEnter: "Enter",
+  hwClose: "關閉寫字板",
 };
 
 const JA: Messages = {
@@ -804,6 +875,24 @@ const JA: Messages = {
   mouseMiddle: "中クリック",
   saveGlobalStylus: "グローバル設定を保存",
   toastStylusSaved: "グローバルスタイラスボタン設定を保存しました",
+  hwSettingsTitle: "フローティング手書き入力パッド",
+  hwSettingsDesc:
+    "スタイラスで入力欄をタップすると、直下に手書きパッドを自動表示し、Windows標準の手書き認識で文字入力します。",
+  hwEnableLabel: "スタイラスで入力欄タップ時に自動表示",
+  hwRecognizerLabel: "手書き認識言語",
+  hwNoRecognizer: "Windows手書き認識パックが見つかりません",
+  hwAutoCommitLabel: "自動確定までの待機時間",
+  hwPreviewBtn: "手書きパッドをテスト",
+  hwTestInputPlaceholder: "ここで手書き入力をテストできます...",
+  hwWriteHint: "下に手書きすると自動確定されます",
+  hwPasswordHint: "パスワード欄 — 下に手書き",
+  hwRecognizing: "認識中...",
+  hwCanvasPlaceholder: "ここに手書き（自動確定後も上の候補タップで置換可能）",
+  hwCommittedHint: (text) => `「${text}」を入力済 — 続けて書くか上の候補で置換`,
+  hwDragHint: "ドラッグして移動",
+  hwBackspace: "Backspace",
+  hwEnter: "Enter",
+  hwClose: "閉じる",
 };
 
 const DICTIONARIES: Record<ResolvedLocale, Messages> = {

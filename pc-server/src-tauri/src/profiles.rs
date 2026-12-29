@@ -211,18 +211,49 @@ pub struct AppShortcutProfile {
     pub stylus_buttons: HashMap<String, StylusButtonAction>,
 }
 
+fn default_hw_enabled() -> bool {
+    true
+}
+
+fn default_hw_auto_commit_ms() -> u32 {
+    750
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HandwritingConfig {
+    #[serde(default = "default_hw_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_hw_auto_commit_ms")]
+    pub auto_commit_ms: u32,
+    #[serde(default)]
+    pub recognizer_name: String,
+}
+
+impl Default for HandwritingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            auto_commit_ms: 750,
+            recognizer_name: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedProfiles {
     version: u32,
     profiles: Vec<AppShortcutProfile>,
     #[serde(default = "default_global_stylus_buttons")]
     global_stylus_buttons: HashMap<String, StylusButtonAction>,
+    #[serde(default)]
+    handwriting: HandwritingConfig,
 }
 
 pub struct ProfileManager {
     store_path: PathBuf,
     profiles: RwLock<Vec<AppShortcutProfile>>,
     global_stylus_buttons: RwLock<HashMap<String, StylusButtonAction>>,
+    handwriting: RwLock<HandwritingConfig>,
 }
 
 impl ProfileManager {
@@ -233,33 +264,40 @@ impl ProfileManager {
         let _ = fs::create_dir_all(&dir);
         let store_path = dir.join("app_profiles.json");
 
-        let (profiles, global_buttons) = if store_path.exists() {
+        let (profiles, global_buttons, handwriting) = if store_path.exists() {
             match fs::read_to_string(&store_path)
                 .ok()
                 .and_then(|raw| serde_json::from_str::<PersistedProfiles>(&raw).ok())
             {
                 Some(p) => {
                     tracing::info!(count = p.profiles.len(), "profiles: loaded app shortcut profiles");
-                    (p.profiles, sanitize_stylus_map(p.global_stylus_buttons, true))
+                    (
+                        p.profiles,
+                        sanitize_stylus_map(p.global_stylus_buttons, true),
+                        sanitize_handwriting_config(p.handwriting),
+                    )
                 }
                 None => {
                     let defaults = default_template_profiles();
                     let btns = default_global_stylus_buttons();
-                    let _ = save_to_disk(&store_path, &defaults, &btns);
-                    (defaults, btns)
+                    let hw = HandwritingConfig::default();
+                    let _ = save_to_disk(&store_path, &defaults, &btns, &hw);
+                    (defaults, btns, hw)
                 }
             }
         } else {
             let defaults = default_template_profiles();
             let btns = default_global_stylus_buttons();
-            let _ = save_to_disk(&store_path, &defaults, &btns);
-            (defaults, btns)
+            let hw = HandwritingConfig::default();
+            let _ = save_to_disk(&store_path, &defaults, &btns, &hw);
+            (defaults, btns, hw)
         };
 
         Self {
             store_path,
             profiles: RwLock::new(profiles),
             global_stylus_buttons: RwLock::new(global_buttons),
+            handwriting: RwLock::new(handwriting),
         }
     }
 
@@ -271,14 +309,31 @@ impl ProfileManager {
         self.global_stylus_buttons.read().clone()
     }
 
+    pub fn handwriting_config(&self) -> HandwritingConfig {
+        self.handwriting.read().clone()
+    }
+
+    pub fn set_handwriting_config(
+        &self,
+        config: HandwritingConfig,
+    ) -> Result<HandwritingConfig> {
+        let clean = sanitize_handwriting_config(config);
+        let profiles = self.profiles.read().clone();
+        let globals = self.global_stylus_buttons.read().clone();
+        *self.handwriting.write() = clean.clone();
+        save_to_disk(&self.store_path, &profiles, &globals, &clean)?;
+        Ok(clean)
+    }
+
     pub fn set_global_stylus_buttons(
         &self,
         buttons: HashMap<String, StylusButtonAction>,
     ) -> Result<HashMap<String, StylusButtonAction>> {
         let sanitized = sanitize_stylus_map(buttons, true);
         let profiles = self.profiles.read().clone();
+        let hw = self.handwriting.read().clone();
         *self.global_stylus_buttons.write() = sanitized.clone();
-        save_to_disk(&self.store_path, &profiles, &sanitized)?;
+        save_to_disk(&self.store_path, &profiles, &sanitized, &hw)?;
         Ok(sanitized)
     }
 
@@ -363,7 +418,8 @@ impl ProfileManager {
             list.push(profile);
         }
         let globals = self.global_stylus_buttons.read().clone();
-        save_to_disk(&self.store_path, &list, &globals)?;
+        let hw = self.handwriting.read().clone();
+        save_to_disk(&self.store_path, &list, &globals, &hw)?;
         Ok(list.clone())
     }
 
@@ -371,7 +427,8 @@ impl ProfileManager {
         let mut list = self.profiles.write();
         list.retain(|p| p.id != id);
         let globals = self.global_stylus_buttons.read().clone();
-        save_to_disk(&self.store_path, &list, &globals)?;
+        let hw = self.handwriting.read().clone();
+        save_to_disk(&self.store_path, &list, &globals, &hw)?;
         Ok(list.clone())
     }
 
@@ -387,7 +444,8 @@ impl ProfileManager {
         rebuilt.extend(custom);
         *list = rebuilt;
         let globals = self.global_stylus_buttons.read().clone();
-        save_to_disk(&self.store_path, &list, &globals)?;
+        let hw = self.handwriting.read().clone();
+        save_to_disk(&self.store_path, &list, &globals, &hw)?;
         Ok(list.clone())
     }
 
@@ -435,15 +493,23 @@ fn match_profile_in_slice<'a>(
     fallback
 }
 
+fn sanitize_handwriting_config(mut cfg: HandwritingConfig) -> HandwritingConfig {
+    cfg.auto_commit_ms = cfg.auto_commit_ms.clamp(350, 2000);
+    cfg.recognizer_name = cfg.recognizer_name.trim().to_string();
+    cfg
+}
+
 fn save_to_disk(
     path: &PathBuf,
     profiles: &[AppShortcutProfile],
     global_stylus_buttons: &HashMap<String, StylusButtonAction>,
+    handwriting: &HandwritingConfig,
 ) -> Result<()> {
     let payload = PersistedProfiles {
         version: 2,
         profiles: profiles.to_vec(),
         global_stylus_buttons: global_stylus_buttons.clone(),
+        handwriting: handwriting.clone(),
     };
     let json = serde_json::to_string_pretty(&payload)?;
     fs::write(path, json).with_context(|| format!("write app profiles to {}", path.display()))?;

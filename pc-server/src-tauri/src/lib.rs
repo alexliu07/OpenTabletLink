@@ -1,4 +1,6 @@
 mod grpc_server;
+mod handwriting_ink;
+mod handwriting_watch;
 mod inject;
 mod mdns;
 mod metrics;
@@ -10,8 +12,15 @@ mod state;
 mod usb;
 mod window_watch;
 
+use crate::handwriting_ink::{
+    InkStrokePointDto, RecognitionResultDto,
+};
+use crate::handwriting_watch::{
+    apply_no_activate_window_style, hide_pad_window, move_pad_no_activate, preview_pad_placement,
+    show_pad_no_activate, HandwritingOverlayAction, HandwritingWatcher,
+};
 use crate::mdns::{discover_lan_ipv4s, MdnsAdvertiser};
-use crate::profiles::{AppShortcutProfile, StylusButtonAction};
+use crate::profiles::{AppShortcutProfile, HandwritingConfig, StylusButtonAction};
 use crate::security::SecurityManager;
 use crate::state::{ServerState, ServerStatusDto, LAN_PORT, USB_LOOPBACK_PORT};
 use crate::usb::AdbOverview;
@@ -134,6 +143,145 @@ fn set_global_stylus_buttons(
     Ok(ctx.state.status_dto())
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct HandwritingOpenedPayload {
+    is_password: bool,
+    auto_commit_ms: u32,
+    recognizer_name: String,
+    installed_recognizers: Vec<handwriting_ink::RecognizerInfoDto>,
+}
+
+#[tauri::command]
+fn set_handwriting_config(
+    app: tauri::AppHandle,
+    ctx: tauri::State<'_, AppContext>,
+    config: HandwritingConfig,
+) -> Result<ServerStatusDto, String> {
+    let saved = ctx.state.set_handwriting_config(config)?;
+    if !saved.enabled {
+        if let Some(watcher) = ctx.state.handwriting_watcher.read().as_ref() {
+            watcher.set_pad_visible(false);
+            hide_pad_window(watcher.pad_hwnd());
+        }
+    }
+    let dto = ctx.state.status_dto();
+    let _ = app.emit("server-status", &dto);
+    Ok(dto)
+}
+
+#[tauri::command]
+async fn recognize_handwriting(
+    ctx: tauri::State<'_, AppContext>,
+    strokes: Vec<Vec<InkStrokePointDto>>,
+    recognizer_name: Option<String>,
+) -> Result<RecognitionResultDto, String> {
+    let preferred = recognizer_name
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| ctx.state.profiles.handwriting_config().recognizer_name);
+    tokio::task::spawn_blocking(move || {
+        handwriting_ink::recognize_strokes(&strokes, Some(&preferred))
+    })
+    .await
+    .map_err(|e| format!("recognition task failed: {e}"))?
+}
+
+#[tauri::command]
+fn commit_handwriting_text(ctx: tauri::State<'_, AppContext>, text: String) {
+    let (target_hwnd, pad_hwnd) = ctx
+        .state
+        .handwriting_watcher
+        .read()
+        .as_ref()
+        .map(|w| (w.target_hwnd(), w.pad_hwnd()))
+        .unwrap_or((0, 0));
+    handwriting_ink::inject_unicode_text(&text, target_hwnd, pad_hwnd);
+}
+
+#[tauri::command]
+fn replace_handwriting_text(
+    ctx: tauri::State<'_, AppContext>,
+    delete_chars: usize,
+    new_text: String,
+) {
+    let (target_hwnd, pad_hwnd) = ctx
+        .state
+        .handwriting_watcher
+        .read()
+        .as_ref()
+        .map(|w| (w.target_hwnd(), w.pad_hwnd()))
+        .unwrap_or((0, 0));
+    handwriting_ink::inject_backspaces(delete_chars, target_hwnd, pad_hwnd);
+    handwriting_ink::inject_unicode_text(&new_text, target_hwnd, pad_hwnd);
+}
+
+#[tauri::command]
+fn handwriting_key_action(ctx: tauri::State<'_, AppContext>, action: String) {
+    let vk = match action.as_str() {
+        "backspace" => 0x08u16,
+        "enter" => 0x0Du16,
+        "space" => 0x20u16,
+        _ => return,
+    };
+    let (target_hwnd, pad_hwnd) = ctx
+        .state
+        .handwriting_watcher
+        .read()
+        .as_ref()
+        .map(|w| (w.target_hwnd(), w.pad_hwnd()))
+        .unwrap_or((0, 0));
+    handwriting_ink::inject_vk_tap(vk, target_hwnd, pad_hwnd);
+}
+
+#[tauri::command]
+fn hide_handwriting_pad(ctx: tauri::State<'_, AppContext>) {
+    if let Some(watcher) = ctx.state.handwriting_watcher.read().as_ref() {
+        watcher.set_pad_visible(false);
+        hide_pad_window(watcher.pad_hwnd());
+    }
+}
+
+#[tauri::command]
+fn move_handwriting_pad(ctx: tauri::State<'_, AppContext>, dx: i32, dy: i32) {
+    if let Some(watcher) = ctx.state.handwriting_watcher.read().as_ref() {
+        move_pad_no_activate(watcher.pad_hwnd(), dx, dy);
+    }
+}
+
+#[tauri::command]
+fn show_handwriting_pad_preview(
+    app: tauri::AppHandle,
+    ctx: tauri::State<'_, AppContext>,
+) -> Result<(), String> {
+    let Some(watcher) = ctx.state.handwriting_watcher.read().clone() else {
+        return Err("Handwriting watcher not initialized".into());
+    };
+    let pad_hwnd = watcher.pad_hwnd();
+    if pad_hwnd == 0 {
+        return Err("Handwriting pad window not available".into());
+    }
+    let (x, y, w, h) = preview_pad_placement();
+    // Remember current foreground window so typing into the Settings test box works too
+    #[cfg(windows)]
+    unsafe {
+        let fg = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+        if !fg.0.is_null() && (fg.0 as isize) != pad_hwnd {
+            watcher.set_target_hwnd(fg.0 as isize);
+        }
+    }
+    watcher.set_preview_mode(true);
+    watcher.set_pad_visible(true);
+    show_pad_no_activate(pad_hwnd, x, y, w, h);
+    let cfg = ctx.state.profiles.handwriting_config();
+    let payload = HandwritingOpenedPayload {
+        is_password: false,
+        auto_commit_ms: cfg.auto_commit_ms,
+        recognizer_name: cfg.recognizer_name,
+        installed_recognizers: ctx.state.installed_recognizers.clone(),
+    };
+    let _ = app.emit_to("handwriting", "handwriting-pad-opened", &payload);
+    Ok(())
+}
+
 #[tauri::command]
 fn list_adb_devices() -> AdbOverview {
     usb::list_adb_devices(USB_LOOPBACK_PORT)
@@ -221,6 +369,72 @@ pub fn run() {
                 let _ = watch_app.emit("server-status", &dto);
             });
             app.manage(watcher);
+
+            // Pre-create the hidden non-activating floating handwriting pad window
+            let pad_hwnd_raw: isize = match WebviewWindowBuilder::new(
+                app,
+                "handwriting",
+                WebviewUrl::App("index.html?mode=handwriting".into()),
+            )
+            .title("OpenTabletLink — Handwriting")
+            .inner_size(540.0, 225.0)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            .resizable(false)
+            .shadow(false)
+            .build()
+            {
+                Ok(win) => {
+                    #[cfg(windows)]
+                    let raw = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+                    #[cfg(not(windows))]
+                    let raw = 0isize;
+                    apply_no_activate_window_style(raw);
+                    raw
+                }
+                Err(e) => {
+                    tracing::warn!("handwriting: failed to create floating pad window: {e}");
+                    0
+                }
+            };
+
+            // Start UIA input-box detector & wire it to stylus taps and the floating pad window
+            let hw_initial_enabled = state_for_setup.profiles.handwriting_config().enabled;
+            let hw_state = state_for_setup.clone();
+            let hw_app = app.handle().clone();
+            let hw_watcher = Arc::new(HandwritingWatcher::start(
+                hw_initial_enabled,
+                move |action| match action {
+                    HandwritingOverlayAction::Show {
+                        x_px,
+                        y_px,
+                        width_px,
+                        height_px,
+                        is_password,
+                        ..
+                    } => {
+                        show_pad_no_activate(pad_hwnd_raw, x_px, y_px, width_px, height_px);
+                        let cfg = hw_state.profiles.handwriting_config();
+                        let payload = HandwritingOpenedPayload {
+                            is_password,
+                            auto_commit_ms: cfg.auto_commit_ms,
+                            recognizer_name: cfg.recognizer_name,
+                            installed_recognizers: hw_state.installed_recognizers.clone(),
+                        };
+                        let _ = hw_app.emit_to("handwriting", "handwriting-pad-opened", &payload);
+                    }
+                    HandwritingOverlayAction::Hide => {
+                        hide_pad_window(pad_hwnd_raw);
+                        let _ = hw_app.emit_to("handwriting", "handwriting-pad-hidden", ());
+                    }
+                },
+            ));
+            hw_watcher.set_pad_hwnd(pad_hwnd_raw);
+            state_for_setup.set_handwriting_watcher(hw_watcher);
 
             // Start dual-port gRPC servers inside Tauri's async runtime
             let bg_state = state_for_setup.clone();
@@ -310,6 +524,14 @@ pub fn run() {
             delete_app_profile,
             reset_default_profiles,
             set_global_stylus_buttons,
+            set_handwriting_config,
+            recognize_handwriting,
+            commit_handwriting_text,
+            replace_handwriting_text,
+            handwriting_key_action,
+            hide_handwriting_pad,
+            move_handwriting_pad,
+            show_handwriting_pad_preview,
             list_adb_devices,
             connect_adb_usb,
             kill_adb,
