@@ -1,8 +1,12 @@
 use crate::inject::InputInjector;
 use crate::metrics::{LinkMetricsSnapshot, LinkStallMeter};
 use crate::monitor::{enumerate_monitors, MonitorDescriptor};
-use crate::proto::otl::{LinkQuality, MonitorInfo, OperatingSystem, PenBackend, ServerInfo};
+use crate::profiles::{AppShortcutProfile, ProfileManager};
+use crate::proto::otl::{
+    ForegroundApp, LinkQuality, MonitorInfo, OperatingSystem, PenBackend, ServerInfo, ShortcutSpec,
+};
 use crate::security::{PairedDevice, SecurityManager};
+use crate::window_watch::ForegroundAppInfo;
 use parking_lot::RwLock;
 use serde::Serialize;
 use std::net::IpAddr;
@@ -55,6 +59,11 @@ pub struct ServerStatusDto {
     pub link_metrics: LinkMetricsSnapshot,
     pub server_running: bool,
     pub server_error: Option<String>,
+    pub foreground_app: Option<ForegroundAppInfo>,
+    pub active_profile_id: Option<String>,
+    pub active_profile_name: Option<String>,
+    pub recent_apps: Vec<ForegroundAppInfo>,
+    pub app_profiles: Vec<AppShortcutProfile>,
 }
 
 pub struct ServerState {
@@ -63,12 +72,15 @@ pub struct ServerState {
     pub security: Arc<SecurityManager>,
     pub injector: Arc<InputInjector>,
     pub metrics: Arc<LinkStallMeter>,
+    pub profiles: Arc<ProfileManager>,
     pub monitors: RwLock<Vec<MonitorDescriptor>>,
     pub selected_monitor_index: RwLock<i32>,
     pub pressure_sensitivity: RwLock<f32>,
     pub connected_client: RwLock<Option<ConnectedClient>>,
     pub server_running: RwLock<bool>,
     pub server_error: RwLock<Option<String>>,
+    pub foreground_app: RwLock<Option<ForegroundAppInfo>>,
+    pub recent_apps: RwLock<Vec<ForegroundAppInfo>>,
     pub server_info_tx: broadcast::Sender<ServerInfo>,
     pub link_quality_tx: broadcast::Sender<LinkQuality>,
     pub pen_sample_tx: broadcast::Sender<PenSampleEvent>,
@@ -89,6 +101,7 @@ impl ServerState {
             .unwrap_or(0);
 
         let injector = Arc::new(InputInjector::new(monitors.clone(), primary_idx));
+        let profiles = Arc::new(ProfileManager::load_or_init());
         let (server_info_tx, _) = broadcast::channel(32);
         let (link_quality_tx, _) = broadcast::channel(32);
         let (pen_sample_tx, _) = broadcast::channel(256);
@@ -99,16 +112,48 @@ impl ServerState {
             security,
             injector,
             metrics: Arc::new(LinkStallMeter::new()),
+            profiles,
             monitors: RwLock::new(monitors),
             selected_monitor_index: RwLock::new(primary_idx),
             pressure_sensitivity: RwLock::new(1.0),
             connected_client: RwLock::new(None),
             server_running: RwLock::new(false),
             server_error: RwLock::new(None),
+            foreground_app: RwLock::new(None),
+            recent_apps: RwLock::new(Vec::new()),
             server_info_tx,
             link_quality_tx,
             pen_sample_tx,
         }
+    }
+
+    pub fn on_foreground_app_changed(&self, info: ForegroundAppInfo) {
+        *self.foreground_app.write() = Some(info.clone());
+        {
+            let mut recent = self.recent_apps.write();
+            recent.retain(|e| !e.process_name.eq_ignore_ascii_case(&info.process_name));
+            recent.insert(0, info);
+            recent.truncate(15);
+        }
+        self.broadcast_server_info();
+    }
+
+    pub fn upsert_app_profile(&self, profile: AppShortcutProfile) -> Result<(), String> {
+        self.profiles.upsert(profile).map_err(|e| e.to_string())?;
+        self.broadcast_server_info();
+        Ok(())
+    }
+
+    pub fn delete_app_profile(&self, id: &str) -> Result<(), String> {
+        self.profiles.delete(id).map_err(|e| e.to_string())?;
+        self.broadcast_server_info();
+        Ok(())
+    }
+
+    pub fn reset_default_profiles(&self) -> Result<(), String> {
+        self.profiles.reset_templates().map_err(|e| e.to_string())?;
+        self.broadcast_server_info();
+        Ok(())
     }
 
     pub fn refresh_monitors(&self) -> Vec<MonitorDescriptor> {
@@ -164,6 +209,33 @@ impl ServerState {
             PenBackend::Synthetic as i32
         };
 
+        let fg_snapshot = self.foreground_app.read().clone();
+        let matched = fg_snapshot
+            .as_ref()
+            .and_then(|fg| self.profiles.match_app(&fg.process_name, &fg.window_title));
+
+        let foreground_app = fg_snapshot.map(|fg| ForegroundApp {
+            process_name: fg.process_name,
+            window_title: fg.window_title,
+            profile_id: matched.as_ref().map(|p| p.id.clone()).unwrap_or_default(),
+            profile_name: matched.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
+        });
+
+        let active_shortcuts = matched
+            .map(|p| {
+                p.shortcuts
+                    .into_iter()
+                    .map(|s| ShortcutSpec {
+                        id: s.id,
+                        label: s.label,
+                        modifiers: s.modifiers,
+                        hid_key_codes: s.hid_key_codes,
+                        hold_mode: s.hold_mode,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
         ServerInfo {
             server_id: self.security.server_id(),
             server_name: self.server_name.clone(),
@@ -174,6 +246,8 @@ impl ServerState {
             synthetic_pen_available: caps.synthetic_available,
             subpixel_pen_available: caps.subpixel_available,
             vmulti_available: caps.vmulti_available,
+            foreground_app,
+            active_shortcuts,
         }
     }
 
@@ -190,6 +264,11 @@ impl ServerState {
             .map(|c| c.transport_mode.clone())
             .unwrap_or_else(|| "wifi".into());
         let (_, link_metrics) = self.metrics.snapshot(&transport);
+
+        let foreground_app = self.foreground_app.read().clone();
+        let matched = foreground_app
+            .as_ref()
+            .and_then(|fg| self.profiles.match_app(&fg.process_name, &fg.window_title));
 
         ServerStatusDto {
             server_id: self.security.server_id(),
@@ -210,6 +289,11 @@ impl ServerState {
             link_metrics,
             server_running: *self.server_running.read(),
             server_error: self.server_error.read().clone(),
+            foreground_app,
+            active_profile_id: matched.as_ref().map(|p| p.id.clone()),
+            active_profile_name: matched.as_ref().map(|p| p.name.clone()),
+            recent_apps: self.recent_apps.read().clone(),
+            app_profiles: self.profiles.list(),
         }
     }
 }

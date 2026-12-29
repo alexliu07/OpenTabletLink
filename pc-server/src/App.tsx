@@ -8,6 +8,7 @@ import {
   Cpu,
   Gamepad2,
   Globe,
+  Keyboard,
   Monitor,
   PenTool,
   QrCode,
@@ -17,6 +18,7 @@ import {
   Usb,
   Wifi,
 } from "lucide-react";
+import { AppProfilesTab } from "./components/AppProfilesTab";
 import {
   getMessages,
   LANGUAGE_OPTIONS,
@@ -32,7 +34,7 @@ import type {
   ServerStatusDto,
 } from "./types";
 
-type TabId = "connect" | "monitors" | "settings" | "diagnostics";
+type TabId = "connect" | "monitors" | "profiles" | "settings" | "diagnostics";
 
 function useI18n(): [LanguageSetting, (next: LanguageSetting) => void, Messages] {
   const [lang, setLangState] = useState<LanguageSetting>(() => loadLanguageSetting());
@@ -430,6 +432,7 @@ function MainConsoleView() {
           {[
             { id: "connect" as TabId, label: t.navConnect, icon: QrCode },
             { id: "monitors" as TabId, label: t.navMonitors, icon: Monitor },
+            { id: "profiles" as TabId, label: t.navProfiles, icon: Keyboard },
             { id: "settings" as TabId, label: t.navSettings, icon: Cpu },
             { id: "diagnostics" as TabId, label: t.navDiagnostics, icon: Activity },
           ].map(({ id, label, icon: Icon }) => (
@@ -480,6 +483,19 @@ function MainConsoleView() {
                   status.connected_client.transport_mode.toUpperCase()
                 )
               : t.waitingTablet}
+          </div>
+          <div className="mt-2 border-t border-slate-800/80 pt-2 text-[11px]">
+            <div className="flex items-center justify-between text-slate-500">
+              <span>{t.activeAppLabel}</span>
+              {status?.active_profile_name && (
+                <span className="truncate pl-2 font-medium text-indigo-300">
+                  {status.active_profile_name}
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 truncate font-mono text-[10px] text-slate-300">
+              {status?.foreground_app?.process_name ?? t.noActiveApp}
+            </div>
           </div>
         </div>
       </aside>
@@ -708,6 +724,15 @@ function MainConsoleView() {
               })}
             </div>
           </section>
+        )}
+
+        {tab === "profiles" && status && (
+          <AppProfilesTab
+            status={status}
+            t={t}
+            onStatusUpdated={setStatus}
+            showToast={showToast}
+          />
         )}
 
         {tab === "settings" && status && (

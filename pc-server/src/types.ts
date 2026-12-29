@@ -36,6 +36,32 @@ export interface LinkMetricsSnapshot {
   total_events: number;
 }
 
+export interface ForegroundAppInfo {
+  process_name: string;
+  executable_path: string;
+  window_title: string;
+  pid: number;
+  changed_at_ms: number;
+}
+
+export interface ShortcutKeySpec {
+  id: string;
+  label: string;
+  modifiers: number; // bit0=Ctrl, bit1=Shift, bit2=Alt, bit3=Win
+  hid_key_codes: number[];
+  hold_mode: boolean;
+}
+
+export interface AppShortcutProfile {
+  id: string;
+  name: string;
+  process_names: string[];
+  title_contains: string | null;
+  enabled: boolean;
+  is_template: boolean;
+  shortcuts: ShortcutKeySpec[];
+}
+
 export interface ServerStatusDto {
   server_id: string;
   server_name: string;
@@ -55,6 +81,11 @@ export interface ServerStatusDto {
   link_metrics: LinkMetricsSnapshot;
   server_running: boolean;
   server_error: string | null;
+  foreground_app: ForegroundAppInfo | null;
+  active_profile_id: string | null;
+  active_profile_name: string | null;
+  recent_apps: ForegroundAppInfo[];
+  app_profiles: AppShortcutProfile[];
 }
 
 export interface PairingPayloadDto {

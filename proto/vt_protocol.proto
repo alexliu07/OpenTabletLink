@@ -108,6 +108,21 @@ message MonitorInfo {
   float scale_factor = 9;
 }
 
+message ShortcutSpec {
+  string id = 1;
+  string label = 2;
+  uint32 modifiers = 3;              // bit0=LCtrl, bit1=LShift, bit2=LAlt, bit3=LWin
+  repeated uint32 hid_key_codes = 4; // USB HID Usage IDs (Page 0x07), max 6
+  bool hold_mode = 5;
+}
+
+message ForegroundApp {
+  string process_name = 1; // Lowercase executable filename, e.g. "photoshop.exe"
+  string window_title = 2;
+  string profile_id = 3;   // Matched AppShortcutProfile id, or "" if default
+  string profile_name = 4; // Matched AppShortcutProfile display name, or ""
+}
+
 message ServerInfo {
   string server_id = 1;
   string server_name = 2;
@@ -118,6 +133,8 @@ message ServerInfo {
   bool synthetic_pen_available = 7;
   bool subpixel_pen_available = 8;
   bool vmulti_available = 9;
+  ForegroundApp foreground_app = 10;
+  repeated ShortcutSpec active_shortcuts = 11;
 }
 
 message ObserveLinkQualityRequest {

@@ -72,6 +72,7 @@ export interface Messages {
   languageDesc: string;
   navConnect: string;
   navMonitors: string;
+  navProfiles: string;
   navSettings: string;
   navDiagnostics: string;
   openPenTest: string;
@@ -140,6 +141,40 @@ export interface Messages {
   toastBackendSwitched: (b: string) => string;
   toastDeviceRemoved: string;
   toastSecurityReset: string;
+  activeAppLabel: string;
+  noActiveApp: string;
+  defaultProfileLabel: string;
+  profilesTitle: string;
+  profilesDesc: string;
+  foregroundWindowTitle: string;
+  matchedProfile: string;
+  recentAppsLabel: string;
+  noRecentApps: string;
+  addForApp: string;
+  newProfile: string;
+  resetTemplates: string;
+  templateBadge: string;
+  customBadge: string;
+  activeBadge: string;
+  profileNameLabel: string;
+  processNamesLabel: string;
+  processNamesHint: string;
+  titleContainsLabel: string;
+  titleContainsPlaceholder: string;
+  enabledLabel: string;
+  shortcutsListTitle: string;
+  addShortcut: string;
+  shortcutLabelPlaceholder: string;
+  noMainKey: string;
+  recordKey: string;
+  pressKeyNow: string;
+  holdModeLabel: string;
+  saveProfile: string;
+  deleteProfile: string;
+  selectOrCreateProfile: string;
+  toastProfileSaved: (name: string) => string;
+  toastProfileDeleted: string;
+  toastTemplatesReset: string;
 }
 
 const EN: Messages = {
@@ -148,6 +183,7 @@ const EN: Messages = {
   languageDesc: "Defaults to your operating system language.",
   navConnect: "Connect & Pair",
   navMonitors: "Display Mapping",
+  navProfiles: "App Shortcuts",
   navSettings: "Input & Backends",
   navDiagnostics: "Link Quality",
   openPenTest: "Open Pen Test Canvas",
@@ -219,6 +255,40 @@ const EN: Messages = {
   toastBackendSwitched: (b) => `Pen backend switched to ${b}`,
   toastDeviceRemoved: "Paired device removed",
   toastSecurityReset: "Certificate regenerated & all pairings cleared",
+  activeAppLabel: "Foreground",
+  noActiveApp: "Waiting for window...",
+  defaultProfileLabel: "Default Shortcuts",
+  profilesTitle: "Per-App Shortcut Profiles",
+  profilesDesc: "Monitor the foreground Windows app and customize app-specific shortcut decks.",
+  foregroundWindowTitle: "Live Foreground Window",
+  matchedProfile: "Matched Profile",
+  recentAppsLabel: "Recently Detected Apps",
+  noRecentApps: "Switch to other Windows apps to capture their process names automatically.",
+  addForApp: "Add Profile",
+  newProfile: "New App",
+  resetTemplates: "Reset Templates",
+  templateBadge: "Template",
+  customBadge: "Custom",
+  activeBadge: "ACTIVE",
+  profileNameLabel: "Profile Name",
+  processNamesLabel: "Target Executables (comma-separated)",
+  processNamesHint: "e.g. photoshop.exe, clipstudiopaint.exe",
+  titleContainsLabel: "Window Title Filter (optional)",
+  titleContainsPlaceholder: "Leave empty to match any window of this app",
+  enabledLabel: "Enabled",
+  shortcutsListTitle: "Shortcut Buttons",
+  addShortcut: "Add Button",
+  shortcutLabelPlaceholder: "Label",
+  noMainKey: "(Modifier only)",
+  recordKey: "Record",
+  pressKeyNow: "Press key...",
+  holdModeLabel: "Hold",
+  saveProfile: "Save Profile",
+  deleteProfile: "Delete",
+  selectOrCreateProfile: "Select a profile on the left or create a new app profile.",
+  toastProfileSaved: (name) => `Saved profile: ${name}`,
+  toastProfileDeleted: "App profile deleted",
+  toastTemplatesReset: "Built-in templates restored",
 };
 
 const ZH_CN: Messages = {
@@ -227,6 +297,7 @@ const ZH_CN: Messages = {
   languageDesc: "默认自动跟随操作系统语言，切换后立即生效。",
   navConnect: "连接与配对",
   navMonitors: "显示器映射",
+  navProfiles: "应用快捷键",
   navSettings: "输入与设置",
   navDiagnostics: "链路质量",
   openPenTest: "打开压感测试画板",
@@ -297,6 +368,40 @@ const ZH_CN: Messages = {
   toastBackendSwitched: (b) => `笔注入后端已切换为 ${b}`,
   toastDeviceRemoved: "已移除该配对设备",
   toastSecurityReset: "已重新生成证书并清除所有配对",
+  activeAppLabel: "当前前台",
+  noActiveApp: "等待切换窗口...",
+  defaultProfileLabel: "默认快捷键",
+  profilesTitle: "应用专属快捷键配置",
+  profilesDesc: "实时监听 Windows 前台窗口，为不同软件编辑或新增专属快捷键模板。",
+  foregroundWindowTitle: "实时前台窗口监听",
+  matchedProfile: "当前命中预设",
+  recentAppsLabel: "近期检测到的程序",
+  noRecentApps: "切换到其他 Windows 程序后会自动记录其进程名，方便一键绑定。",
+  addForApp: "为此程序建配置",
+  newProfile: "新增应用",
+  resetTemplates: "恢复内置模板",
+  templateBadge: "模板",
+  customBadge: "自定义",
+  activeBadge: "生效中",
+  profileNameLabel: "配置名称",
+  processNamesLabel: "目标进程名（逗号分隔）",
+  processNamesHint: "例如：photoshop.exe, clipstudiopaint.exe",
+  titleContainsLabel: "窗口标题包含（可选）",
+  titleContainsPlaceholder: "留空则匹配该程序的所有窗口",
+  enabledLabel: "启用此配置",
+  shortcutsListTitle: "快捷键列表",
+  addShortcut: "添加按键",
+  shortcutLabelPlaceholder: "按键名称",
+  noMainKey: "（仅修饰键）",
+  recordKey: "录制按键",
+  pressKeyNow: "请按下按键...",
+  holdModeLabel: "按住模式",
+  saveProfile: "保存配置",
+  deleteProfile: "删除",
+  selectOrCreateProfile: "请在左侧选择一个模板，或点击「新增应用」创建配置。",
+  toastProfileSaved: (name) => `已保存配置：${name}`,
+  toastProfileDeleted: "已删除该应用配置",
+  toastTemplatesReset: "已恢复内置应用模板",
 };
 
 const ZH_TW: Messages = {
@@ -305,6 +410,7 @@ const ZH_TW: Messages = {
   languageDesc: "預設自動跟隨作業系統語言，切換後立即生效。",
   navConnect: "連線與配對",
   navMonitors: "顯示器對應",
+  navProfiles: "應用快捷鍵",
   navSettings: "輸入與設定",
   navDiagnostics: "連線品質",
   openPenTest: "開啟壓感測試畫板",
@@ -375,6 +481,40 @@ const ZH_TW: Messages = {
   toastBackendSwitched: (b) => `筆輸入後端已切換為 ${b}`,
   toastDeviceRemoved: "已移除此配對裝置",
   toastSecurityReset: "已重新產生憑證並清除所有配對",
+  activeAppLabel: "目前前景",
+  noActiveApp: "等待切換視窗...",
+  defaultProfileLabel: "預設快捷鍵",
+  profilesTitle: "應用程式專屬快捷鍵設定",
+  profilesDesc: "即時監聽 Windows 前景視窗，為不同軟體編輯或新增專屬快捷鍵範本。",
+  foregroundWindowTitle: "即時前景視窗監聽",
+  matchedProfile: "目前命中設定",
+  recentAppsLabel: "近期偵測到的程式",
+  noRecentApps: "切換到其他 Windows 程式後會自動記錄其處理程序名稱。",
+  addForApp: "建立設定",
+  newProfile: "新增應用",
+  resetTemplates: "還原內建範本",
+  templateBadge: "範本",
+  customBadge: "自訂",
+  activeBadge: "生效中",
+  profileNameLabel: "設定名稱",
+  processNamesLabel: "目標執行檔名（逗號分隔）",
+  processNamesHint: "例如：photoshop.exe, clipstudiopaint.exe",
+  titleContainsLabel: "視窗標題包含（選填）",
+  titleContainsPlaceholder: "留空則符合該程式所有視窗",
+  enabledLabel: "啟用此設定",
+  shortcutsListTitle: "快捷鍵列表",
+  addShortcut: "新增按鍵",
+  shortcutLabelPlaceholder: "按鍵名稱",
+  noMainKey: "（僅修飾鍵）",
+  recordKey: "錄製按鍵",
+  pressKeyNow: "請按下按鍵...",
+  holdModeLabel: "按住模式",
+  saveProfile: "儲存設定",
+  deleteProfile: "刪除",
+  selectOrCreateProfile: "請在左側選擇一個範本，或點擊「新增應用」建立設定。",
+  toastProfileSaved: (name) => `已儲存設定：${name}`,
+  toastProfileDeleted: "已刪除此應用設定",
+  toastTemplatesReset: "已還原內建範本",
 };
 
 const JA: Messages = {
@@ -383,6 +523,7 @@ const JA: Messages = {
   languageDesc: "デフォルトでOSの言語設定に従います。",
   navConnect: "接続とペアリング",
   navMonitors: "ディスプレイ設定",
+  navProfiles: "アプリ別ショートカット",
   navSettings: "入力と設定",
   navDiagnostics: "接続品質",
   openPenTest: "ペンテストキャンバスを開く",
@@ -453,6 +594,40 @@ const JA: Messages = {
   toastBackendSwitched: (b) => `ペンバックエンドを ${b} に切り替えました`,
   toastDeviceRemoved: "ペアリング済みデバイスを削除しました",
   toastSecurityReset: "証明書を再生成し、すべてのペアリングを解除しました",
+  activeAppLabel: "前面アプリ",
+  noActiveApp: "ウィンドウ待機中...",
+  defaultProfileLabel: "デフォルト設定",
+  profilesTitle: "アプリ別ショートカット設定",
+  profilesDesc: "Windowsの前面ウィンドウを監視し、アプリごとの専用ショートカットを編集・追加します。",
+  foregroundWindowTitle: "前面ウィンドウ監視（リアルタイム）",
+  matchedProfile: "適用中のプロファイル",
+  recentAppsLabel: "最近検出したアプリ",
+  noRecentApps: "他のWindowsアプリへ切り替えると実行ファイル名が自動記録されます。",
+  addForApp: "プロファイル作成",
+  newProfile: "新規追加",
+  resetTemplates: "テンプレート初期化",
+  templateBadge: "テンプレート",
+  customBadge: "カスタム",
+  activeBadge: "適用中",
+  profileNameLabel: "プロファイル名",
+  processNamesLabel: "対象プロセス名（カンマ区切り）",
+  processNamesHint: "例: photoshop.exe, clipstudiopaint.exe",
+  titleContainsLabel: "ウィンドウタイトル一致（任意）",
+  titleContainsPlaceholder: "空欄の場合は対象アプリのすべてのウィンドウに一致",
+  enabledLabel: "有効",
+  shortcutsListTitle: "ショートカットボタン",
+  addShortcut: "ボタン追加",
+  shortcutLabelPlaceholder: "表示名",
+  noMainKey: "（修飾キーのみ）",
+  recordKey: "キー記録",
+  pressKeyNow: "キーを押してください...",
+  holdModeLabel: "長押し",
+  saveProfile: "保存",
+  deleteProfile: "削除",
+  selectOrCreateProfile: "左からプロファイルを選択するか、新規追加してください。",
+  toastProfileSaved: (name) => `プロファイルを保存しました: ${name}`,
+  toastProfileDeleted: "プロファイルを削除しました",
+  toastTemplatesReset: "内蔵テンプレートを復元しました",
 };
 
 const DICTIONARIES: Record<ResolvedLocale, Messages> = {

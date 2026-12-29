@@ -3,15 +3,19 @@ mod inject;
 mod mdns;
 mod metrics;
 mod monitor;
+mod profiles;
 mod proto;
 mod security;
 mod state;
 mod usb;
+mod window_watch;
 
 use crate::mdns::{discover_lan_ipv4s, MdnsAdvertiser};
+use crate::profiles::AppShortcutProfile;
 use crate::security::SecurityManager;
 use crate::state::{ServerState, ServerStatusDto, LAN_PORT, USB_LOOPBACK_PORT};
 use crate::usb::AdbOverview;
+use crate::window_watch::ForegroundWindowWatcher;
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
@@ -97,6 +101,30 @@ fn set_pressure_sensitivity(ctx: tauri::State<'_, AppContext>, sensitivity: f32)
 }
 
 #[tauri::command]
+fn upsert_app_profile(
+    ctx: tauri::State<'_, AppContext>,
+    profile: AppShortcutProfile,
+) -> Result<ServerStatusDto, String> {
+    ctx.state.upsert_app_profile(profile)?;
+    Ok(ctx.state.status_dto())
+}
+
+#[tauri::command]
+fn delete_app_profile(
+    ctx: tauri::State<'_, AppContext>,
+    id: String,
+) -> Result<ServerStatusDto, String> {
+    ctx.state.delete_app_profile(&id)?;
+    Ok(ctx.state.status_dto())
+}
+
+#[tauri::command]
+fn reset_default_profiles(ctx: tauri::State<'_, AppContext>) -> Result<ServerStatusDto, String> {
+    ctx.state.reset_default_profiles()?;
+    Ok(ctx.state.status_dto())
+}
+
+#[tauri::command]
 fn list_adb_devices() -> AdbOverview {
     usb::list_adb_devices(USB_LOOPBACK_PORT)
 }
@@ -173,6 +201,16 @@ pub fn run() {
         .setup(move |app| {
             // Re-sync monitor bounds once Tauri's event loop & DPI context are active
             state_for_setup.refresh_monitors();
+
+            // Start foreground window listener and push updates immediately to both UI & tablet
+            let watch_state = state_for_setup.clone();
+            let watch_app = app.handle().clone();
+            let watcher = ForegroundWindowWatcher::start(move |fg_info| {
+                watch_state.on_foreground_app_changed(fg_info);
+                let dto = watch_state.status_dto();
+                let _ = watch_app.emit("server-status", &dto);
+            });
+            app.manage(watcher);
 
             // Start dual-port gRPC servers inside Tauri's async runtime
             let bg_state = state_for_setup.clone();
@@ -258,6 +296,9 @@ pub fn run() {
             select_monitor,
             set_pen_backend,
             set_pressure_sensitivity,
+            upsert_app_profile,
+            delete_app_profile,
+            reset_default_profiles,
             list_adb_devices,
             connect_adb_usb,
             kill_adb,
