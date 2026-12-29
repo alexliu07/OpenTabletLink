@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -417,13 +416,6 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
 
                         Spacer(Modifier.width(6.dp))
 
-                        IconButton(onClick = { viewModel.inputEngine.clearTrails() }) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.Backspace,
-                                contentDescription = "Clear Trails",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         IconButton(onClick = {
                             viewModel.updateSettings { it.copy(showShortcutDeck = !it.showShortcutDeck) }
                         }) {
