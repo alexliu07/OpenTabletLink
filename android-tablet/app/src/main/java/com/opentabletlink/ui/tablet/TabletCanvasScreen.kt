@@ -252,8 +252,9 @@ fun TabletCanvasScreen(viewModel: TabletViewModel) {
                     val hz = localStats.measuredHz.roundToInt()
                     val p50 = linkQuality?.ageP50Ms ?: localStats.p50IntervalMs.toDouble()
                     val stalls = linkQuality?.stallsInWindow ?: 0
+                    val eventSuffix = localStats.lastStylusEvent?.let { " · $it" } ?: ""
                     Text(
-                        text = "$hz / ${settings.reportRate.hz} Hz · p50 ${"%.1f".format(p50)} ms · ${str.stallsLabel} $stalls",
+                        text = "$hz / ${settings.reportRate.hz} Hz · p50 ${"%.1f".format(p50)} ms · ${str.stallsLabel} $stalls$eventSuffix",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)

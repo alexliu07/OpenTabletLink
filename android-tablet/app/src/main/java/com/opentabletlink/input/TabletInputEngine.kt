@@ -54,7 +54,8 @@ data class LocalInputStats(
     val measuredHz: Float = 0f,
     val p50IntervalMs: Float = 0f,
     val activePressure: Float = 0f,
-    val isHovering: Boolean = false
+    val isHovering: Boolean = false,
+    val lastStylusEvent: String? = null
 )
 
 /**
@@ -120,23 +121,59 @@ class TabletInputEngine(
         )
     }
 
-    /** Forward Bluetooth / hardware stylus button key events (slots 0..4) to PC Server. */
-    fun onStylusHardwareKey(slotBit: Int, pressed: Boolean) {
+    /** Update pen barrel rotation angle (e.g. Xiaomi Focus Pen Pro Axis 17 posture). */
+    fun onStylusTwist(degrees: Float) {
+        if (!degrees.isFinite()) return
+        lastStylusTwistDeg = ((degrees % 360f) + 360f) % 360f
+    }
+
+    /** Forward hold-capable hardware stylus button key events (slots 0..6) to PC Server. */
+    fun onStylusHardwareKey(slotBit: Int, pressed: Boolean, debugLabel: String? = null) {
         if (!activeSurfaceActive) return
+        // If pressed again while already latched (some firmwares omit ACTION_UP), emit a clean release first
+        if (pressed && (auxStylusKeyMask and slotBit) != 0) {
+            val released = auxStylusKeyMask and slotBit.inv()
+            auxStylusKeyMask = released
+            sendAuxPenButtonPacket(released)
+        }
         val next = if (pressed) (auxStylusKeyMask or slotBit) else (auxStylusKeyMask and slotBit.inv())
         if (next == auxStylusKeyMask) return
         auxStylusKeyMask = next
+        if (pressed && !debugLabel.isNullOrBlank()) {
+            recordStylusEventBanner(debugLabel)
+        }
+        sendAuxPenButtonPacket(next)
+    }
+
+    /** Forward momentary stylus gestures (Double-Tap, Slide Up, Slide Down) as a guaranteed 0->1->0 pulse. */
+    fun pulseStylusHardwareKey(slotBit: Int, debugLabel: String) {
+        if (!activeSurfaceActive) return
+        recordStylusEventBanner(debugLabel)
+        val withBit = auxStylusKeyMask or slotBit
+        val withoutBit = auxStylusKeyMask and slotBit.inv()
+        sendAuxPenButtonPacket(withBit)
+        sendAuxPenButtonPacket(withoutBit)
+    }
+
+    private fun recordStylusEventBanner(label: String) {
+        lastStylusEventLabel = label
+        lastStylusEventMs = SystemClock.uptimeMillis()
+        _stats.value = _stats.value.copy(lastStylusEvent = label)
+    }
+
+    private fun sendAuxPenButtonPacket(mask: Int) {
         val nowUs = SystemClock.elapsedRealtimeNanos() / 1000L
         grpcClient.sendPen(
             PenEvent.newBuilder()
                 .setX(lastPenNx)
                 .setY(lastPenNy)
                 .setPressure(0f)
+                .setTwist(lastStylusTwistDeg)
                 .setInRange(lastPenInRange)
                 .setTipDown(lastPenTipDown)
-                .setBarrelButton((next and (1 shl 0)) != 0)
-                .setEraser((next and (1 shl 2)) != 0)
-                .setButtonMask(next)
+                .setBarrelButton((mask and (1 shl 0)) != 0)
+                .setEraser((mask and (1 shl 2)) != 0)
+                .setButtonMask(mask)
                 .setHasButtonMask(true)
                 .setClientTimestampUs(nowUs)
                 .build()
@@ -212,6 +249,9 @@ class TabletInputEngine(
     private var zoomAccum = 0f
     private var simHoverEngaged = false
     @Volatile private var auxStylusKeyMask = 0
+    @Volatile private var lastStylusTwistDeg = 0f
+    @Volatile private var lastStylusEventLabel: String? = null
+    @Volatile private var lastStylusEventMs = 0L
     @Volatile private var lastPenNx = 0.5f
     @Volatile private var lastPenNy = 0.5f
     @Volatile private var lastPenInRange = false
@@ -451,6 +491,7 @@ class TabletInputEngine(
                 .setPressure(if (tipDown) pressure else 0f)
                 .setTiltX(if (isStylus) tiltX else 0f)
                 .setTiltY(if (isStylus) tiltY else 0f)
+                .setTwist(if (isStylus) lastStylusTwistDeg else 0f)
                 .setInRange(inRange)
                 .setTipDown(tipDown)
                 .setBarrelButton((buttonMask and (1 shl 0)) != 0)
@@ -742,11 +783,17 @@ class TabletInputEngine(
             val sorted = intervalWindow.sorted()
             val p50 = if (sorted.isNotEmpty()) sorted[sorted.size / 2] else 0f
             val hz = if (p50 > 0.1f) 1000f / p50 else 0f
+            val activeBanner = if (lastStylusEventLabel != null && (nowMs - lastStylusEventMs) < 2000L) {
+                lastStylusEventLabel
+            } else {
+                null
+            }
             _stats.value = LocalInputStats(
                 measuredHz = hz,
                 p50IntervalMs = p50,
                 activePressure = pressure,
-                isHovering = hovering
+                isHovering = hovering,
+                lastStylusEvent = activeBanner
             )
         }
     }

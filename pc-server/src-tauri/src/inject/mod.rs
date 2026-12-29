@@ -24,7 +24,7 @@ struct InjectorInner {
     synthetic: synthetic_pen::SyntheticPenClient,
     vmulti: vmulti_hid::VhidClient,
     send_input: send_input::SendInputClient,
-    stylus_actions: [StylusButtonAction; 5],
+    stylus_actions: [StylusButtonAction; 7],
     prev_stylus_button_mask: u32,
     stylus_mouse_buttons: u32,
 }
@@ -70,6 +70,8 @@ impl InputInjector {
                     StylusButtonAction::EraserHold,
                     StylusButtonAction::Disabled,
                     StylusButtonAction::Disabled,
+                    StylusButtonAction::Disabled,
+                    StylusButtonAction::Disabled,
                 ],
                 prev_stylus_button_mask: 0,
                 stylus_mouse_buttons: 0,
@@ -77,7 +79,7 @@ impl InputInjector {
         }
     }
 
-    pub fn set_stylus_button_actions(&self, actions: [StylusButtonAction; 5]) {
+    pub fn set_stylus_button_actions(&self, actions: [StylusButtonAction; 7]) {
         let mut g = self.inner.lock();
         if g.stylus_actions == actions {
             return;

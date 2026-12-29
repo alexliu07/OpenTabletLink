@@ -23,6 +23,7 @@ import com.opentabletlink.data.OrientationLockMode
 import com.opentabletlink.i18n.LocalStrings
 import com.opentabletlink.i18n.stringsFor
 import com.opentabletlink.input.RawPointerSample
+import com.opentabletlink.input.XiaomiPencilBridge
 import com.opentabletlink.ui.AppScreen
 import com.opentabletlink.ui.TabletViewModel
 import com.opentabletlink.ui.connect.ConnectScreen
@@ -34,20 +35,28 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: TabletViewModel by viewModels()
     private val reusableCoords = MotionEvent.PointerCoords()
+    private lateinit var xiaomiPencilBridge: XiaomiPencilBridge
 
     override fun onResume() {
         super.onResume()
+        if (::xiaomiPencilBridge.isInitialized) {
+            xiaomiPencilBridge.start()
+        }
         viewModel.onAppResumed()
     }
 
     override fun onPause() {
         super.onPause()
+        if (::xiaomiPencilBridge.isInitialized) {
+            xiaomiPencilBridge.stop()
+        }
         viewModel.onAppPaused()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        xiaomiPencilBridge = XiaomiPencilBridge(applicationContext)
 
         setContent {
             OpenTabletLinkTheme {
@@ -110,29 +119,72 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Intercepts hardware / Bluetooth stylus key events (Android 14+ KEYCODE_STYLUS_BUTTON_*
-     * and OEM stylus-sourced function keys) and forwards them as raw button slots to PC Server.
+     * Intercepts hardware / Bluetooth stylus key events (Xiaomi Focus Pen Pro TouchFilm 194..197,
+     * Android 14+ KEYCODE_STYLUS_BUTTON_*, and stylus-sourced function keys) and forwards them
+     * as raw button slots to PC Server.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (viewModel.inputEngine.activeSurfaceActive &&
             (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)
         ) {
+            val isDown = event.action == KeyEvent.ACTION_DOWN
             val isStylusSource = (event.source and InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS ||
                 (event.source and InputDevice.SOURCE_BLUETOOTH_STYLUS) == InputDevice.SOURCE_BLUETOOTH_STYLUS
-            val slotBit = when (event.keyCode) {
-                308 -> 1 shl 0 // KEYCODE_STYLUS_BUTTON_PRIMARY
-                309 -> 1 shl 1 // KEYCODE_STYLUS_BUTTON_SECONDARY
-                310 -> 1 shl 3 // KEYCODE_STYLUS_BUTTON_TERTIARY -> Aux Slot 1
-                311 -> 1 shl 4 // KEYCODE_STYLUS_BUTTON_TAIL -> Aux Slot 2
-                KeyEvent.KEYCODE_PAGE_UP -> if (isStylusSource) (1 shl 3) else 0
-                KeyEvent.KEYCODE_PAGE_DOWN -> if (isStylusSource) (1 shl 4) else 0
-                else -> 0
+
+            // Momentary pulse gestures (Double-Tap, Slide Up, Slide Down) fire cleanly on ACTION_DOWN
+            when (event.keyCode) {
+                XiaomiPencilBridge.KEYCODE_XIAOMI_DOUBLE_TAP -> {
+                    if (isDown && event.repeatCount == 0) {
+                        viewModel.inputEngine.pulseStylusHardwareKey(1 shl 3, "Double-Tap")
+                    }
+                    return true
+                }
+                XiaomiPencilBridge.KEYCODE_XIAOMI_SLIDE_UP -> {
+                    if (isDown && event.repeatCount == 0) {
+                        viewModel.inputEngine.pulseStylusHardwareKey(1 shl 5, "Slide Up")
+                    }
+                    return true
+                }
+                XiaomiPencilBridge.KEYCODE_XIAOMI_SLIDE_DOWN -> {
+                    if (isDown && event.repeatCount == 0) {
+                        viewModel.inputEngine.pulseStylusHardwareKey(1 shl 6, "Slide Down")
+                    }
+                    return true
+                }
+                311 -> { // KEYCODE_STYLUS_BUTTON_TAIL
+                    if (isDown && event.repeatCount == 0) {
+                        viewModel.inputEngine.pulseStylusHardwareKey(1 shl 3, "Tail")
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_PAGE_UP -> if (isStylusSource) {
+                    if (isDown && event.repeatCount == 0) {
+                        viewModel.inputEngine.pulseStylusHardwareKey(1 shl 5, "Slide Up")
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_PAGE_DOWN -> if (isStylusSource) {
+                    if (isDown && event.repeatCount == 0) {
+                        viewModel.inputEngine.pulseStylusHardwareKey(1 shl 6, "Slide Down")
+                    }
+                    return true
+                }
             }
-            if (slotBit != 0) {
+
+            // Hold-capable buttons (Side 1, Side 2, Xiaomi Focus Pen Pro Pinch 194, Tertiary 310)
+            val holdSlot: Pair<Int, String>? = when (event.keyCode) {
+                308 -> (1 shl 0) to "Side 1"
+                309 -> (1 shl 1) to "Side 2"
+                XiaomiPencilBridge.KEYCODE_XIAOMI_PINCH -> (1 shl 4) to "Pinch"
+                310 -> (1 shl 4) to "Pinch"
+                else -> null
+            }
+            if (holdSlot != null) {
                 if (event.repeatCount == 0) {
                     viewModel.inputEngine.onStylusHardwareKey(
-                        slotBit = slotBit,
-                        pressed = event.action == KeyEvent.ACTION_DOWN
+                        slotBit = holdSlot.first,
+                        pressed = isDown,
+                        debugLabel = holdSlot.second
                     )
                 }
                 return true
@@ -149,18 +201,32 @@ class MainActivity : ComponentActivity() {
      */
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         if (ev != null && viewModel.inputEngine.activeSurfaceActive) {
+            if (ev.source == XiaomiPencilBridge.XIAOMI_POSTURE_SOURCE &&
+                ev.actionMasked == MotionEvent.ACTION_MOVE
+            ) {
+                viewModel.inputEngine.onStylusTwist(ev.getAxisValue(XiaomiPencilBridge.XIAOMI_POSTURE_AXIS))
+                return true
+            }
             dispatchUnbatchedSamples(ev)
         }
         return super.dispatchTouchEvent(ev)
     }
 
-    /** Captures stylus hover (`ACTION_HOVER_MOVE`, `ACTION_HOVER_ENTER`, `ACTION_HOVER_EXIT`). */
+    /** Captures stylus hover, hover side-button clicks, and Xiaomi Focus Pen Pro barrel roll. */
     override fun dispatchGenericMotionEvent(ev: MotionEvent?): Boolean {
         if (ev != null && viewModel.inputEngine.activeSurfaceActive) {
+            if (ev.source == XiaomiPencilBridge.XIAOMI_POSTURE_SOURCE &&
+                ev.actionMasked == MotionEvent.ACTION_MOVE
+            ) {
+                viewModel.inputEngine.onStylusTwist(ev.getAxisValue(XiaomiPencilBridge.XIAOMI_POSTURE_AXIS))
+                return true
+            }
             val action = ev.actionMasked
             if (action == MotionEvent.ACTION_HOVER_MOVE ||
                 action == MotionEvent.ACTION_HOVER_ENTER ||
-                action == MotionEvent.ACTION_HOVER_EXIT
+                action == MotionEvent.ACTION_HOVER_EXIT ||
+                action == MotionEvent.ACTION_BUTTON_PRESS ||
+                action == MotionEvent.ACTION_BUTTON_RELEASE
             ) {
                 dispatchUnbatchedSamples(ev)
             }

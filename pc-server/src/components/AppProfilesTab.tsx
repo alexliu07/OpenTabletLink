@@ -33,8 +33,10 @@ const STYLUS_SLOTS: StylusButtonSlot[] = [
   "primary_button",
   "secondary_button",
   "tail_eraser",
-  "aux_button_1",
-  "aux_button_2",
+  "double_tap",
+  "pinch",
+  "slide_up",
+  "slide_down",
 ];
 
 const GLOBAL_STYLUS_SELECTION = "__global_stylus__";

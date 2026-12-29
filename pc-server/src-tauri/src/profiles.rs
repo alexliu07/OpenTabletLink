@@ -13,12 +13,14 @@ use std::fs;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-pub const STYLUS_BUTTON_SLOTS: [&str; 5] = [
+pub const STYLUS_BUTTON_SLOTS: [&str; 7] = [
     "primary_button",
     "secondary_button",
     "tail_eraser",
-    "aux_button_1",
-    "aux_button_2",
+    "double_tap",
+    "pinch",
+    "slide_up",
+    "slide_down",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -47,8 +49,10 @@ pub fn default_global_stylus_buttons() -> HashMap<String, StylusButtonAction> {
     map.insert("primary_button".into(), StylusButtonAction::EraserHold);
     map.insert("secondary_button".into(), StylusButtonAction::BarrelButton);
     map.insert("tail_eraser".into(), StylusButtonAction::EraserHold);
-    map.insert("aux_button_1".into(), StylusButtonAction::Disabled);
-    map.insert("aux_button_2".into(), StylusButtonAction::Disabled);
+    map.insert("double_tap".into(), StylusButtonAction::Disabled);
+    map.insert("pinch".into(), StylusButtonAction::Disabled);
+    map.insert("slide_up".into(), StylusButtonAction::Disabled);
+    map.insert("slide_down".into(), StylusButtonAction::Disabled);
     map
 }
 
@@ -226,7 +230,7 @@ impl ProfileManager {
         &self,
         process_name: Option<&str>,
         window_title: Option<&str>,
-    ) -> [StylusButtonAction; 5] {
+    ) -> [StylusButtonAction; 7] {
         let globals = self.global_stylus_buttons.read();
         let matched = process_name
             .and_then(|p| self.match_app(p, window_title.unwrap_or("")));
@@ -249,6 +253,8 @@ impl ProfileManager {
             resolve_slot(STYLUS_BUTTON_SLOTS[2]),
             resolve_slot(STYLUS_BUTTON_SLOTS[3]),
             resolve_slot(STYLUS_BUTTON_SLOTS[4]),
+            resolve_slot(STYLUS_BUTTON_SLOTS[5]),
+            resolve_slot(STYLUS_BUTTON_SLOTS[6]),
         ]
     }
 

@@ -56,8 +56,10 @@ export type StylusButtonSlot =
   | "primary_button"
   | "secondary_button"
   | "tail_eraser"
-  | "aux_button_1"
-  | "aux_button_2";
+  | "double_tap"
+  | "pinch"
+  | "slide_up"
+  | "slide_down";
 
 export type StylusButtonAction =
   | { kind: "barrel_button" }

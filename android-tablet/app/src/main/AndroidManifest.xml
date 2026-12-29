@@ -9,6 +9,11 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Allow binding Xiaomi HyperOS/MIUI PencilEngineManagerService for Focus Pen Pro TouchFilm & barrel roll -->
+    <queries>
+        <package android:name="com.xiaomi.touchservice" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
