@@ -89,6 +89,7 @@ class SecretStore(context: Context) {
                 )
             }.getOrDefault(PassiveClutchMode.HOLD_TO_HOVER),
             passiveClutchVisible = prefs.getBoolean("clutch_visible", true),
+            autoSwitchOsuMode = prefs.getBoolean("auto_switch_osu_mode", true),
             fixedAreaEnabled = prefs.getBoolean("fixed_area_enabled", false),
             fixedAreaWidthMm = prefs.getFloat("fixed_area_w_mm", 80f),
             fixedAreaHeightMm = prefs.getFloat("fixed_area_h_mm", 45f),
@@ -124,6 +125,7 @@ class SecretStore(context: Context) {
             .putString("barrel_mode", s.barrelButtonMode.name)
             .putString("clutch_mode", s.passiveClutchMode.name)
             .putBoolean("clutch_visible", s.passiveClutchVisible)
+            .putBoolean("auto_switch_osu_mode", s.autoSwitchOsuMode)
             .putBoolean("fixed_area_enabled", s.fixedAreaEnabled)
             .putFloat("fixed_area_w_mm", s.fixedAreaWidthMm)
             .putFloat("fixed_area_h_mm", s.fixedAreaHeightMm)

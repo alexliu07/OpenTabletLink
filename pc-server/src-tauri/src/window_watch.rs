@@ -17,6 +17,55 @@ pub struct ForegroundAppInfo {
     pub changed_at_ms: u64,
 }
 
+pub fn is_osu_process_name(name: &str) -> bool {
+    let clean = name.trim();
+    clean.eq_ignore_ascii_case("osu!.exe") || clean.eq_ignore_ascii_case("osu.exe")
+}
+
+#[cfg(windows)]
+pub fn is_osu_process_running() -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return false;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = false;
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                let nul = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let exe = String::from_utf16_lossy(&entry.szExeFile[..nul]);
+                if is_osu_process_name(&exe) {
+                    found = true;
+                    break;
+                }
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+        found
+    }
+}
+
+#[cfg(not(windows))]
+pub fn is_osu_process_running() -> bool {
+    false
+}
+
 fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -356,3 +405,17 @@ mod imp {
 }
 
 pub use imp::ForegroundWindowWatcher;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_osu_stable_and_lazer_process_names() {
+        assert!(is_osu_process_name("osu!.exe"));
+        assert!(is_osu_process_name("OSU!.EXE"));
+        assert!(is_osu_process_name("osu.exe"));
+        assert!(!is_osu_process_name("osui.exe"));
+        assert!(!is_osu_process_name("chrome.exe"));
+    }
+}

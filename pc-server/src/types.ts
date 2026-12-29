@@ -134,6 +134,7 @@ export interface ServerStatusDto {
   global_stylus_buttons: Record<string, StylusButtonAction>;
   handwriting_config: HandwritingConfig;
   installed_recognizers: RecognizerInfoDto[];
+  osu_running: boolean;
 }
 
 export interface PairingPayloadDto {

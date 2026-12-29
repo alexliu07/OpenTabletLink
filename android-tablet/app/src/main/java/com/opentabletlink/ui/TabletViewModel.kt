@@ -3,6 +3,7 @@ package com.opentabletlink.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.opentabletlink.data.InputMode
 import com.opentabletlink.data.PairQrPayload
 import com.opentabletlink.data.PairedServer
 import com.opentabletlink.data.SecretStore
@@ -60,6 +61,8 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     @Volatile private var lastTarget: LastConnectionTarget? = null
     @Volatile private var appInForeground: Boolean = true
     private var reconnectJob: Job? = null
+    private var lastOsuRunning: Boolean = false
+    private var modeBeforeAutoOsu: InputMode? = null
 
     init {
         inputEngine.settings = _settings.value
@@ -77,6 +80,14 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     if (target.width > 0 && target.height > 0) {
                         inputEngine.targetMonitorAspect = target.width.toFloat() / target.height.toFloat()
+                    }
+                }
+                if (info != null) {
+                    val fgProc = if (info.hasForegroundApp()) info.foregroundApp.processName else ""
+                    val osuNow = info.osuRunning || isOsuProcessName(fgProc)
+                    if (osuNow != lastOsuRunning) {
+                        lastOsuRunning = osuNow
+                        handleOsuRunningChanged(osuNow)
                     }
                 }
             }
@@ -191,15 +202,63 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
         _focusMode.value = enabled
     }
 
-    fun updateSettings(transform: (TabletSettings) -> TabletSettings) {
-        val prevMode = _settings.value.inputMode
-        val updated = transform(_settings.value)
+    private fun isOsuProcessName(name: String): Boolean {
+        val clean = name.trim()
+        return clean.equals("osu!.exe", ignoreCase = true) || clean.equals("osu.exe", ignoreCase = true)
+    }
+
+    private fun applyAutoInputMode(mode: InputMode) {
+        val cur = _settings.value
+        if (cur.inputMode == mode) return
+        val updated = cur.copy(inputMode = mode)
         _settings.value = updated
         inputEngine.settings = updated
-        if (updated.inputMode != prevMode) {
+        inputEngine.releaseAllInputs()
+    }
+
+    private fun handleOsuRunningChanged(osuRunning: Boolean) {
+        if (!_settings.value.autoSwitchOsuMode) return
+        if (osuRunning) {
+            val curMode = _settings.value.inputMode
+            if (curMode != InputMode.OSU_GAMING_RAW) {
+                modeBeforeAutoOsu = curMode
+                applyAutoInputMode(InputMode.OSU_GAMING_RAW)
+            }
+        } else {
+            val restore = modeBeforeAutoOsu
+            modeBeforeAutoOsu = null
+            if (restore != null && _settings.value.inputMode == InputMode.OSU_GAMING_RAW) {
+                applyAutoInputMode(restore)
+            }
+        }
+    }
+
+    fun updateSettings(transform: (TabletSettings) -> TabletSettings) {
+        val prev = _settings.value
+        var updated = transform(prev)
+        if (updated.inputMode != prev.inputMode) {
+            // Explicit user mode switch cancels any pending auto-restore
+            modeBeforeAutoOsu = null
+        } else if (updated.autoSwitchOsuMode != prev.autoSwitchOsuMode) {
+            if (updated.autoSwitchOsuMode && lastOsuRunning && updated.inputMode != InputMode.OSU_GAMING_RAW) {
+                modeBeforeAutoOsu = updated.inputMode
+                updated = updated.copy(inputMode = InputMode.OSU_GAMING_RAW)
+            } else if (!updated.autoSwitchOsuMode && modeBeforeAutoOsu != null) {
+                val restore = modeBeforeAutoOsu
+                modeBeforeAutoOsu = null
+                if (restore != null && updated.inputMode == InputMode.OSU_GAMING_RAW) {
+                    updated = updated.copy(inputMode = restore)
+                }
+            }
+        }
+        _settings.value = updated
+        inputEngine.settings = updated
+        if (updated.inputMode != prev.inputMode) {
             inputEngine.releaseAllInputs()
         }
-        store.saveSettings(updated)
+        // Keep the user's normal preferred inputMode persisted on disk while auto-switched to osu!
+        val toPersist = modeBeforeAutoOsu?.let { updated.copy(inputMode = it) } ?: updated
+        store.saveSettings(toPersist)
     }
 
     fun clearStatusMessage() {
@@ -262,6 +321,12 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
         lastTarget = null
         reconnectJob?.cancel()
         reconnectJob = null
+        lastOsuRunning = false
+        val restore = modeBeforeAutoOsu
+        modeBeforeAutoOsu = null
+        if (restore != null && _settings.value.inputMode == InputMode.OSU_GAMING_RAW) {
+            applyAutoInputMode(restore)
+        }
         grpcClient.disconnect()
         navigateTo(AppScreen.CONNECT)
     }

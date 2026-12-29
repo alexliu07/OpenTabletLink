@@ -144,6 +144,12 @@ fun SettingsScreen(viewModel: TabletViewModel) {
             item {
                 SettingsCard(str.osuAreaSection) {
                     SwitchRow(
+                        title = str.autoSwitchOsuTitle,
+                        subtitle = str.autoSwitchOsuSubtitle,
+                        checked = s.autoSwitchOsuMode,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoSwitchOsuMode = v) } }
+                    )
+                    SwitchRow(
                         title = str.fixedPhysicalMmTitle,
                         subtitle = str.fixedPhysicalMmSubtitle,
                         checked = s.fixedAreaEnabled,

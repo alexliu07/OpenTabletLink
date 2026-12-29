@@ -196,6 +196,7 @@ data class TabletSettings(
     val passiveClutchMode: PassiveClutchMode = PassiveClutchMode.HOLD_TO_HOVER,
     val passiveClutchVisible: Boolean = true,
     // osu! Expert Mode physical millimeter area mapping
+    val autoSwitchOsuMode: Boolean = true,
     val fixedAreaEnabled: Boolean = false,
     val fixedAreaWidthMm: Float = 80f,
     val fixedAreaHeightMm: Float = 45f,
