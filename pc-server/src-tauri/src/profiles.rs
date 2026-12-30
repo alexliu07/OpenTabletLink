@@ -161,11 +161,14 @@ mod hid {
     pub const C: u32 = 0x06;
     pub const E: u32 = 0x08;
     pub const F: u32 = 0x09;
+    pub const G: u32 = 0x0A;
     pub const H: u32 = 0x0B;
+    pub const I: u32 = 0x0C;
     pub const K: u32 = 0x0E;
     pub const L: u32 = 0x0F;
     pub const O: u32 = 0x12;
     pub const P: u32 = 0x13;
+    pub const Q: u32 = 0x14;
     pub const R: u32 = 0x15;
     pub const S: u32 = 0x16;
     pub const T: u32 = 0x17;
@@ -585,6 +588,27 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             stylus_buttons: HashMap::new(),
         },
         AppShortcutProfile {
+            id: "tpl_hsjpro".into(),
+            name: "画世界Pro".into(),
+            process_names: vec!["hsjpro.exe".into()],
+            title_contains: None,
+            enabled: true,
+            is_template: true,
+            shortcuts: vec![
+                key("hsj_brush", "Brush", 0, &[hid::B], false),
+                key("hsj_eraser", "Eraser", 0, &[hid::E], false),
+                key("hsj_smudge", "Smudge", 0, &[hid::S], false),
+                key("hsj_eyedrop", "Eyedrop", 0, &[hid::I], false),
+                key("hsj_willow", "Willow", 0, &[hid::Q], false),
+                key("hsj_fill", "Fill", 0, &[hid::G], false),
+                key("hsj_lasso", "Lasso", 0, &[hid::L], false),
+                key("hsj_pan", "Pan", 0, &[hid::SPACE], true),
+                key("hsj_size_up", "Size +", 0, &[hid::BRACKET_RIGHT], false),
+                key("hsj_size_down", "Size -", 0, &[hid::BRACKET_LEFT], false),
+            ],
+            stylus_buttons: HashMap::new(),
+        },
+        AppShortcutProfile {
             id: "tpl_obsidian_excalidraw".into(),
             name: "Obsidian Excalidraw".into(),
             process_names: vec!["obsidian.exe".into()],
@@ -653,6 +677,8 @@ mod tests {
         let list = default_template_profiles();
         let m = match_profile_in_slice(&list, "Photoshop.EXE", "Untitled-1 @ 100%");
         assert_eq!(m.map(|p| p.id.as_str()), Some("tpl_photoshop"));
+        let hsj = match_profile_in_slice(&list, "HSJPRO.exe", "画世界Pro");
+        assert_eq!(hsj.map(|p| p.id.as_str()), Some("tpl_hsjpro"));
     }
 
     #[test]
