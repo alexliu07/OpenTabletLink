@@ -560,6 +560,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    #[ignore = "Requires Windows Desktop Ink handwriting recognizer (crashes on headless Windows Server CI)"]
     fn windows_native_ink_recognizer_recognizes_horizontal_stroke() {
         let recs = list_recognizers();
         if recs.is_empty() {
