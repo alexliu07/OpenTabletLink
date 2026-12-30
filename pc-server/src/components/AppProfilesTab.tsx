@@ -80,8 +80,6 @@ const GENERAL_SHORTCUTS: ShortcutKeySpec[] = [
   { id: "save", label: "Save", modifiers: HID_MOD_CTRL, hid_key_codes: [0x16], hold_mode: false },
   { id: "undo", label: "Undo", modifiers: HID_MOD_CTRL, hid_key_codes: [0x1d], hold_mode: false },
   { id: "redo", label: "Redo", modifiers: HID_MOD_CTRL | HID_MOD_SHIFT, hid_key_codes: [0x1d], hold_mode: false },
-  { id: "pen", label: "Pen", modifiers: 0, hid_key_codes: [0x13], hold_mode: false },
-  { id: "eraser", label: "Eraser", modifiers: 0, hid_key_codes: [0x08], hold_mode: false },
 ];
 
 function summarizeStylusAction(

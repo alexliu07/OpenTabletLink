@@ -179,9 +179,7 @@ val DefaultArtShortcuts: List<ShortcutButton> = listOf(
     ShortcutButton("cut", "Cut", HidModifiers.CTRL, listOf(HidKeys.X)),
     ShortcutButton("save", "Save", HidModifiers.CTRL, listOf(HidKeys.S)),
     ShortcutButton("undo", "Undo", HidModifiers.CTRL, listOf(HidKeys.Z)),
-    ShortcutButton("redo", "Redo", HidModifiers.CTRL or HidModifiers.SHIFT, listOf(HidKeys.Z)),
-    ShortcutButton("pen", "Pen", 0, listOf(HidKeys.P)),
-    ShortcutButton("eraser", "Eraser", 0, listOf(HidKeys.E))
+    ShortcutButton("redo", "Redo", HidModifiers.CTRL or HidModifiers.SHIFT, listOf(HidKeys.Z))
 )
 
 data class TabletSettings(

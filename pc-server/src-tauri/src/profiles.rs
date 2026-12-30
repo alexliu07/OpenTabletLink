@@ -69,8 +69,6 @@ pub fn general_shortcut_specs() -> Vec<ShortcutKeySpec> {
         key("save", "Save", MOD_CTRL, &[hid::S], false),
         key("undo", "Undo", MOD_CTRL, &[hid::Z], false),
         key("redo", "Redo", MOD_CTRL | MOD_SHIFT, &[hid::Z], false),
-        key("pen", "Pen", 0, &[hid::P], false),
-        key("eraser", "Eraser", 0, &[hid::E], false),
     ]
 }
 
@@ -527,7 +525,7 @@ fn key(id: &str, label: &str, modifiers: u32, keys: &[u32], hold_mode: bool) -> 
 }
 
 /// Pre-seeded editable application templates containing only app-specific shortcuts
-/// (universal keys like Esc/Shift/Copy/Paste/Cut/Save/Undo/Redo/Pen/Eraser are omitted).
+/// (universal keys like Esc/Shift/Copy/Paste/Cut/Save/Undo/Redo are omitted).
 pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
     vec![
         AppShortcutProfile {
@@ -538,6 +536,8 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             enabled: true,
             is_template: true,
             shortcuts: vec![
+                key("ps_pen", "Pen", 0, &[hid::P], false),
+                key("ps_eraser", "Eraser", 0, &[hid::E], false),
                 key("ps_brush", "Brush", 0, &[hid::B], false),
                 key("ps_eyedrop", "Eyedrop", MOD_ALT, &[], true),
                 key("ps_pan", "Pan", 0, &[hid::SPACE], true),
@@ -555,6 +555,8 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             enabled: true,
             is_template: true,
             shortcuts: vec![
+                key("csp_pen", "Pen", 0, &[hid::P], false),
+                key("csp_eraser", "Eraser", 0, &[hid::E], false),
                 key("csp_brush", "Brush", 0, &[hid::B], false),
                 key("csp_eyedrop", "Eyedrop", MOD_ALT, &[], true),
                 key("csp_size_up", "Size +", 0, &[hid::BRACKET_RIGHT], false),
@@ -571,6 +573,8 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             enabled: true,
             is_template: true,
             shortcuts: vec![
+                key("kr_pen", "Pen", 0, &[hid::P], false),
+                key("kr_eraser", "Eraser", 0, &[hid::E], false),
                 key("kr_brush", "Brush", 0, &[hid::B], false),
                 key("kr_fill", "Fill", 0, &[hid::F], false),
                 key("kr_eyedrop", "Eyedrop", MOD_CTRL, &[], true),
@@ -588,6 +592,8 @@ pub fn default_template_profiles() -> Vec<AppShortcutProfile> {
             enabled: true,
             is_template: true,
             shortcuts: vec![
+                key("ob_pen", "Pen", 0, &[hid::P], false),
+                key("ob_eraser", "Eraser", 0, &[hid::E], false),
                 key("ob_select", "Select", 0, &[hid::V], false),
                 key("ob_hand", "Hand", 0, &[hid::H], false),
                 key("ob_arrow", "Arrow", 0, &[hid::A], false),
