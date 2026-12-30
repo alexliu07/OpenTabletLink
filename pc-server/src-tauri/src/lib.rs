@@ -302,6 +302,33 @@ async fn open_pen_test_window(app: tauri::AppHandle) -> Result<(), String> {
     create_or_focus_pen_test(&app)
 }
 
+fn show_or_recreate_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Ok(w) = WebviewWindowBuilder::new(
+            &app_handle,
+            "main",
+            WebviewUrl::App("index.html".into()),
+        )
+        .title("OpenTabletLink Server")
+        .inner_size(1360.0, 840.0)
+        .min_inner_size(1020.0, 680.0)
+        .resizable(true)
+        .center()
+        .build()
+        {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    });
+}
+
 fn create_or_focus_pen_test(app: &tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("pen-test") {
         let _ = win.show();
@@ -355,6 +382,17 @@ pub fn run() {
         .manage(AppContext {
             state: server_state,
             _mdns: mdns,
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    // Hide to system tray instead of destroying the main window, so clicking
+                    // the tray icon or "Open OpenTabletLink" restores it cleanly while the
+                    // background server (and hidden handwriting overlay) stays running.
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .setup(move |app| {
             // Re-sync monitor bounds once Tauri's event loop & DPI context are active
@@ -474,10 +512,7 @@ pub fn run() {
                 .tooltip("OpenTabletLink Server")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
+                        show_or_recreate_main_window(app);
                     }
                     "pen_test" => {
                         let app_handle = app.clone();
@@ -497,10 +532,7 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        if let Some(w) = tray.app_handle().get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
+                        show_or_recreate_main_window(tray.app_handle());
                     }
                 });
 
