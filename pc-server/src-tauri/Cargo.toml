@@ -1,6 +1,6 @@
 [package]
 name = "open-tablet-link-server"
-version = "1.2.0"
+version = "1.2.1"
 description = "OpenTabletLink PC Server (Tauri v2 + Rust)"
 authors = ["OpenTabletLink"]
 edition = "2021"
